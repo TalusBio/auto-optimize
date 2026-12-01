@@ -15,7 +15,7 @@ Claude Code reads user skills from ~/.claude/skills/ ($CLAUDE_CONFIG_DIR/skills
 when that is set) and project skills from <project>/.claude/skills/. Nothing is
 installed on `pip install`; only `auto-optimize install` writes there.
 
-Standard library only, Python 3.9 or later.
+Python 3.9 or later. Native macOS searches require psutil.
 """
 
 import os
@@ -48,7 +48,7 @@ OPTIONAL = (
 	('plotly', 'plotly', 'the dashboard charts and its static --export'),
 	('IPython', 'ipython', 'showing the dashboard in a notebook'),
 	('jupyterlab', 'jupyterlab', 'serving the dashboard notebook'),
-	('psutil', 'psutil', 'the dashboard host and process panels'),
+	('psutil', 'psutil', 'macOS CPU/process monitoring and dashboard panels'),
 )
 
 
@@ -526,8 +526,8 @@ def doctor(args):
 		lines.append('{:<9}{}'.format('ok' if ok else 'MISSING' if required
 			else 'optional', text))
 
-	report(sys.platform.startswith('linux'), 'Linux (this is {}); the '
-		'scripts read /proc and take file locks'.format(sys.platform))
+	report(sys.platform.startswith('linux') or sys.platform == 'darwin',
+		'Linux or macOS (this is {})'.format(sys.platform))
 
 	python3 = skill_python3()
 	code, out = run([python3, '-c', 'import sys; print("%d.%d.%d" % '
@@ -551,7 +551,8 @@ def doctor(args):
 				'sys.exit(importlib.util.find_spec({!r}) is None)'.format(
 				module)])
 			report(code == 0, '{} ({}){}'.format(module, why, '' if code == 0
-				else ': not installed'), required=False)
+				else ': not installed'), required=(module == 'psutil' and
+				sys.platform == 'darwin'))
 			if code != 0:
 				missing.append(package)
 

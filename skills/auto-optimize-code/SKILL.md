@@ -68,14 +68,14 @@ A round ends when an iteration is promoted.
 
 | For | Needs |
 |---|---|
-| everything | Linux, Python 3.9 or later, git. The core scripts use only the standard library |
+| everything | Linux or macOS 15 and later, Python 3.9 or later, Git. macOS CPU searches require psutil in the skill’s python3 |
 | the orchestration | Claude Code's Agent (subagents) and AskUserQuestion tools; SendMessage and Monitor where available |
 | a GPU search | `CUDA_VISIBLE_DEVICES`, set by the machine's GPU allocator, or by `env CUDA_VISIBLE_DEVICES=<index>` on a machine with none; either is recorded as `gpu_command` |
 | the dashboard in a notebook | JupyterLab, IPython and plotly; psutil for the host and process panels |
 | a static dashboard (`--export`) | plotly |
 | the task's checks and the preflight, which export an iteration's tree | `tar` |
 
-Linux-only commands (`flock`, `/proc`, `/sys`) are marked where used.
+CUDA leases and taskset CPU affinity require Linux. macOS searches use CPUs.
 
 ## Paths in every command
 

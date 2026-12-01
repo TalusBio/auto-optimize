@@ -1880,6 +1880,9 @@ time.sleep(120)
 def alive(pid):
 	"""Running, as opposed to gone or a zombie waiting to be reaped."""
 
+	if sys.platform == 'darwin':
+		return autoopt.darwin_processes().identity(pid) is not None
+
 	try:
 		with open('/proc/{}/stat'.format(pid)) as handle:
 			return handle.read().split(')')[-1].split()[0] != 'Z'
@@ -2505,10 +2508,14 @@ def reporting(suite, base):
 	call([AUTOOPT, 'init', gpu_root, '--task', 't', '--command',
 		'python3 bench.py --seed {seed} --out {out}', '--objective', 'score',
 		'--direction', 'max'])
-	out = call([AUTOOPT, 'brief', gpu_root, '--id', '1', '--title', 'x',
-		'--category', 'MISC', '--idea', 'x', '--tried', 'none'], expect=(1,))
-	suite.check('a GPU search\'s brief needs --gpus', '--gpus' in out,
-		out[-200:])
+	if sys.platform == 'darwin':
+		suite.equal('a native macOS search defaults to CPU',
+			autoopt.load_config(autoopt.resolve(gpu_root))['gpu'], False)
+	else:
+		out = call([AUTOOPT, 'brief', gpu_root, '--id', '1', '--title', 'x',
+			'--category', 'MISC', '--idea', 'x', '--tried', 'none'], expect=(1,))
+		suite.check('a GPU search\'s brief needs --gpus', '--gpus' in out,
+			out[-200:])
 
 	# README.md from notes.md and result.json.
 	directory = autoopt.iteration_dir(search, 1)
@@ -4107,6 +4114,8 @@ def perf_hooks(suite, base):
 	with open(stat, 'w') as handle:
 		handle.write('cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 1 1 1\n')
 	saved = autoopt.PROC
+	plat = sys.platform
+	sys.platform = 'linux'
 	autoopt.PROC = fake
 	try:
 		sampler = autoopt.CpuSampler()
@@ -4115,6 +4124,7 @@ def perf_hooks(suite, base):
 		sample = sampler.sample(0)
 		again = sampler.sample(60)
 	finally:
+		sys.platform = plat
 		autoopt.PROC = saved
 	cores = os.cpu_count()
 	suite.equal('the idle share is the idle and iowait ticks over all ticks '
@@ -4126,12 +4136,13 @@ def perf_hooks(suite, base):
 		{'cores': 256, 'idle_pct': 82.4, 'free': 210}),
 		'256 cores, 82% idle, ~210 free')
 	real = autoopt.cpu_idle(0.05)
-	suite.check('on this machine, from /proc/stat', real['cores'] == cores
+	suite.check('on this machine, from native CPU counters', real['cores'] == cores
 		and 0 <= real['idle_pct'] <= 100 and 0 <= real['free'] <= cores, real)
 
 	search = make_search(os.path.join(base, 'hooks'), staged=False, runs=3,
 		promote='auto')
 
+	sys.platform = 'linux'
 	autoopt.PROC = os.path.join(base, 'no-proc')
 	try:
 		refusals = []
@@ -4150,6 +4161,7 @@ def perf_hooks(suite, base):
 				sys.stderr = stderr
 		missing = autoopt.cpu_idle(0)
 	finally:
+		sys.platform = plat
 		autoopt.PROC = saved
 	suite.check('without /proc the busy check, the thread count and a run '
 		'that counts threads stop, saying why, rather than read quiet or 0',
@@ -4321,7 +4333,7 @@ def main(argv=None):
 		formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
 
 	suite = Suite()
-	base = tempfile.mkdtemp(prefix='autoopt-test-')
+	base = os.path.realpath(tempfile.mkdtemp(prefix='autoopt-test-'))
 
 	try:
 		print('\nseeds')
@@ -4816,7 +4828,8 @@ def main(argv=None):
 		plain_excludes(suite, base)
 
 		print('\nGPU assignment')
-		device_queue(suite, base)
+		if sys.platform.startswith('linux'):
+			device_queue(suite, base)
 
 		print('\ntimeouts and interrupts')
 		process_groups(suite, base)

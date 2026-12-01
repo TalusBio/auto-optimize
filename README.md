@@ -53,8 +53,10 @@ also comprehensive documentation of a non-trivial tool.
 - Claude Code. The skill spawns subagents and asks you questions, so it needs
   Claude Code's Agent and AskUserQuestion tools; the orchestrator, itself a
   subagent, spawns the iteration subagents.
-- Linux, Python 3.9 or later as `python3`, git and tar. The skill's scripts use
-  only the standard library.
+- Linux or macOS 15 and later, Python 3.9 or later as `python3`, Git and
+  tar. macOS supports native CPU searches on Apple Silicon and Intel and
+  requires `psutil` in the Python environment that runs the skill. GPU
+  searches use Linux with CUDA.
 - For the dashboard in a notebook: JupyterLab, IPython and plotly; psutil for
   the host and process panels.
 - For a benchmark that uses GPUs: `CUDA_VISIBLE_DEVICES` set by the machine's
@@ -98,7 +100,7 @@ copy it made itself; `--force` replaces anything else at that path.
 | `auto-optimize uninstall [--project [DIR] \| -d DIR] [-f]` | remove a copy the installer made |
 | `auto-optimize list` | every copy Claude Code would load from here: user, project and plugin, and a clone of this repository from before 1.0.0, which competes with the skill |
 | `auto-optimize path` | the installed skill's folder |
-| `auto-optimize doctor` | check Linux, `python3`, git, tar, the dashboard's modules and the installed copies |
+| `auto-optimize doctor` | check the operating system, `python3`, git, tar, the dashboard's modules and the installed copies |
 
 When `CLAUDE_CONFIG_DIR` is set, the installer uses its `skills/` folder in
 place of `~/.claude/skills/`.
@@ -117,6 +119,22 @@ self-contained and carries its own `LICENSE`.
 
 Install it one way only: Claude Code loads every copy it finds, and two copies
 of one skill compete for the same requests. `auto-optimize list` shows them.
+
+### Python on macOS
+
+Make `psutil` available to the `python3` on your coding agent’s PATH. If
+using a plugin or `uvx`, activate a Python environment before starting the
+agent, since its Python can differ from the installer’s:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install psutil
+```
+
+A regular `pip install auto-optimize` in the active environment installs
+`psutil` on macOS. Run `auto-optimize doctor` in that same environment.
+macOS initializes CPU searches by default and still accepts `--no-gpu`.
 
 ## A first search
 
@@ -491,7 +509,7 @@ remove `<work>`.
 | You want the search to stop | say so; it lets the iteration in flight settle, then ends the search and times the winner against A0 |
 | You want an ended search to go on | ask to reopen it (`autoopt.py end <work> --reopen`) |
 | No JupyterLab | `python3 $AO/autoopt.py status <work>` in a terminal, or `python3 $AO/dashboard/autoopt_monitor.py <work>/autooptimize --export dashboard.html` for a static page |
-| macOS or Windows | not supported: the scripts use Linux's `flock`, `/proc` and `/sys` |
+| macOS CPU monitoring is unavailable | run `auto-optimize doctor` in the interpreter environment you use to launch the agent |
 | An error or a refusal | ask Claude: `references/symptoms.md` maps the skill's messages to their fixes |
 | A bug | open an issue with the output of `auto-optimize doctor` and `autoopt.py status <work> --brief`, and the message |
 

@@ -26,6 +26,10 @@ import autoopt
 CHILD = '''import sys, json
 sys.path.insert(0, {here!r})
 import autoopt
+if sys.platform == 'darwin':
+    if "--native" in sys.argv:
+        autoopt.macos_gpu_guard(json.loads(sys.argv[1]))
+    autoopt.macos_gpu_guard = lambda config: None
 autoopt.LEASE_RETRY_SECONDS = 0.2
 print('devices', autoopt.hold_lease(json.loads(sys.argv[1])))
 '''
@@ -80,6 +84,11 @@ def main():
 
 			return done.returncode, done.stdout + done.stderr
 
+		if sys.platform == 'darwin':
+			denied = subprocess.run([sys.executable, child, '{}', '--native'],
+				capture_output=True, text=True)
+			suite.check('macOS rejects a real CUDA configuration',
+				denied.returncode != 0 and 'CPU searches only' in denied.stderr)
 		code, out = held({'gpu': False})
 		suite.check('a search with no GPU needs no lease', code == 0 and
 			'devices None' in out, out)

@@ -82,6 +82,7 @@ def leased_devices(config, wanted):
 	usual cause is asking for more than the machine had free.
 	"""
 
+	autoopt.macos_gpu_guard(config)
 	if not config.get('gpu', True):
 		return [None] * max(1, wanted)
 
@@ -183,6 +184,9 @@ def execute(command, iteration, seed, run_dir, timeout, device=None,
 
 		if sample:
 			autoopt.write_json(os.path.join(run_dir, 'workers.json'), found)
+			if found.get('error'):
+				log.write('\n[worker verification failed: {}]\n'.format(
+					found['error']))
 
 		if timed_out:
 			log.write('\n[killed after {}s by --timeout]\n'.format(timeout))

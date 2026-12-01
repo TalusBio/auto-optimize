@@ -51,7 +51,7 @@ tracemalloc.stop()
 | Measure | Sees | Misses |
 |---|---|---|
 | `tracemalloc` peak | Python and numpy allocations, and arrays numba allocates inside `@njit`, including per-thread scratch in a `prange` | memory allocated by C, C++ or Fortran libraries outside Python's allocator |
-| `resource.getrusage(RUSAGE_SELF).ru_maxrss` | everything the process ever held, in kB on Linux | cannot be reset; it includes imports and numba's compiler, so it cannot isolate one call |
+| `resource.getrusage(RUSAGE_SELF).ru_maxrss` | everything the process ever held, in KiB on Linux and bytes on macOS | cannot be reset; it includes imports and numba's compiler, so it cannot isolate one call |
 | `torch.cuda.max_memory_allocated()` | GPU tensors, after `torch.cuda.reset_peak_memory_stats()` | the caching allocator's reserve (`max_memory_reserved`) |
 
 Name the measure in the observer (`peak_traced_mb`, `max_rss_mb`): two of

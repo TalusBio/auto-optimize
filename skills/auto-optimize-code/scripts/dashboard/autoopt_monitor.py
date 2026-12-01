@@ -59,7 +59,7 @@ def check_run(root):
 	error.
 	"""
 
-	root = os.path.abspath(os.path.expanduser(root))
+	root = os.path.realpath(os.path.expanduser(root))
 
 	if os.path.exists(os.path.join(root, RUN_MARKER)):
 		return root
@@ -83,7 +83,7 @@ def run_slug(root):
 	name from sharing (and each start stealing) the directory.
 	"""
 
-	path = os.path.realpath(os.path.abspath(os.path.expanduser(root)))
+	path = os.path.realpath(os.path.realpath(os.path.expanduser(root)))
 	parts = [p for p in path.rstrip(os.sep).split(os.sep) if p]
 	name = (parts[-2] if len(parts) > 1 and parts[-1] == 'autooptimize'
 		else parts[-1] if parts else 'search')
@@ -102,14 +102,14 @@ def default_out_dir(root, base=DEFAULT_BASE):
 	user cannot write to, such as someone else's.
 	"""
 
-	root = os.path.abspath(os.path.expanduser(root))
+	root = os.path.realpath(os.path.expanduser(root))
 	served, _ = jupyter_root(under=root)
 
 	if (root == served or root.startswith(served + os.sep)) \
 		and os.access(root, os.W_OK):
 		return os.path.join(root, 'monitor')
 
-	return os.path.join(os.path.abspath(os.path.expanduser(base)),
+	return os.path.join(os.path.realpath(os.path.expanduser(base)),
 		run_slug(root))
 
 
@@ -143,7 +143,7 @@ def jupyter_servers():
 		except (OSError, ValueError):
 			continue
 
-		servers.append((os.path.abspath(os.path.expanduser(
+		servers.append((os.path.realpath(os.path.expanduser(
 			info.get('root_dir') or '~')), info.get('base_url') or '/'))
 
 	return servers
@@ -159,7 +159,7 @@ def jupyter_root(under=None):
 	servers = jupyter_servers()
 
 	if under:
-		under = os.path.abspath(os.path.expanduser(under))
+		under = os.path.realpath(os.path.expanduser(under))
 
 		for root, base in servers:
 			if under == root or under.startswith(root + os.sep):
@@ -185,16 +185,10 @@ def writer_processes(any_copy=False):
 		if not at:
 			continue
 
-		rest = argv[at[0] + 1:]
-		out = rest[rest.index('--out') + 1] if '--out' in rest[:-1] else None
-		positional = [a for i, a in enumerate(rest) if not a.startswith('-')
-			and (i == 0 or not rest[i - 1].startswith('--'))]
-
-		if out and positional:
-			found.append({'pid': int(pid),
-				'run': os.path.abspath(os.path.join(cwd, positional[0])),
-				'out_dir': os.path.abspath(os.path.join(cwd,
-					os.path.expanduser(out)))})
+		paths = autoopt.writer_paths(argv, cwd)
+		if paths:
+			found.append({'pid': int(pid), 'run': paths[0],
+				'out_dir': paths[1]})
 
 	return found
 
@@ -202,6 +196,14 @@ def writer_processes(any_copy=False):
 def _own_processes():
 	"""`(pid, argv, cwd)` for this user's processes: from /proc, else from
 	psutil, else none, since without either nothing can be found."""
+
+	if sys.platform == 'darwin':
+		try:
+			backend = autoopt.darwin_processes()
+		except RuntimeError:
+			return
+		yield from backend.own_processes()
+		return
 
 	try:
 		pids = [p for p in os.listdir('/proc') if p.isdigit()]
@@ -244,7 +246,7 @@ def status(base=DEFAULT_BASE):
 	itself, for a writer started by hand with `--out` pointing there.
 	"""
 
-	base = os.path.abspath(os.path.expanduser(base))
+	base = os.path.realpath(os.path.expanduser(base))
 
 	candidates = list(monitor_writer.index_entries())
 	candidates += [base] + [os.path.join(base, name) for name in
@@ -253,7 +255,7 @@ def status(base=DEFAULT_BASE):
 	out, seen = [], set()
 
 	for out_dir in candidates:
-		out_dir = os.path.abspath(os.path.expanduser(out_dir))
+		out_dir = os.path.realpath(os.path.expanduser(out_dir))
 
 		if out_dir in seen:
 			continue
@@ -305,21 +307,34 @@ def _alive(pid):
 		return False
 
 
-def _terminate(out_dir, pid):
+def _terminate(out_dir, pid, root=None):
 	"""SIGTERM, then wait up to 10 s for the process to go and its pidfile
 	with it."""
+
+	if sys.platform == 'darwin':
+		identity = monitor_writer.process_identity(pid)
+		if identity is None:
+			return False
+		paths = autoopt.writer_paths(identity[0], None, pid)
+		if paths is None or paths[1] != os.path.realpath(out_dir) or (
+				root is not None and autoopt.search_dir(paths[0]) != root):
+			return False
+		if monitor_writer.process_identity(pid) != identity:
+			return False
 
 	try:
 		os.kill(pid, 15)
 	except OSError:
-		return
+		return False
 
 	for _ in range(40):
 		if not _alive(pid) and (monitor_writer.writer_info(out_dir)
 			or {}).get('pid') != pid:
-			return
+			return True
 
 		time.sleep(0.25)
+
+	return True
 
 
 def writers_into(out_dir):
@@ -339,7 +354,7 @@ def publishers(root):
 	"""Every writer publishing the search `root`, wherever it writes:
 	`[{pid, run, out_dir}]`, by process, from any copy of the script."""
 
-	root = os.path.abspath(os.path.expanduser(root))
+	root = os.path.realpath(os.path.expanduser(root))
 	found = []
 
 	for entry in writer_processes(any_copy=True):
@@ -362,8 +377,8 @@ def start_writer(root, out_dir, interval=20.0, resource_interval=3.0):
 	directory is stopped: a search has one publisher.
 	"""
 
-	root = os.path.abspath(os.path.expanduser(root))
-	out_dir = os.path.abspath(os.path.expanduser(out_dir))
+	root = os.path.realpath(os.path.expanduser(root))
+	out_dir = os.path.realpath(os.path.expanduser(out_dir))
 	os.makedirs(out_dir, exist_ok=True)
 
 	info = monitor_writer.writer_info(out_dir)
@@ -468,9 +483,9 @@ def stop_writer(root=None, out_dir=None, base=DEFAULT_BASE):
 	"""
 
 	if out_dir is not None:
-		targets = [os.path.abspath(os.path.expanduser(out_dir))]
+		targets = [os.path.realpath(os.path.expanduser(out_dir))]
 	elif root is not None:
-		root = os.path.abspath(os.path.expanduser(root))
+		root = os.path.realpath(os.path.expanduser(root))
 		targets = [e['out_dir'] for e in status(base) if e['run'] == root]
 	else:
 		targets = [e['out_dir'] for e in status(base)]
@@ -481,8 +496,8 @@ def stop_writer(root=None, out_dir=None, base=DEFAULT_BASE):
 		for pid in writers_into(target):
 			# Wait, as a handover does: `--status` right after must not
 			# still list it.
-			_terminate(target, pid)
-			stopped.append(pid)
+			if _terminate(target, pid, root=root):
+				stopped.append(pid)
 
 	return stopped
 
@@ -496,7 +511,7 @@ def make_notebook(root, path=None, out_dir=None, overwrite=True, **kwargs):
 	"""
 
 	root = check_run(root)
-	path = os.path.abspath(os.path.expanduser(path
+	path = os.path.realpath(os.path.expanduser(path
 		or os.path.join(os.path.dirname(root), NOTEBOOK)))
 
 	if os.path.exists(path) and not overwrite:
@@ -577,7 +592,7 @@ def show(root, out_dir=None, interval=20.0, resource_interval=3.0,
 	from IPython.display import display, HTML, Javascript
 
 	root = check_run(root)
-	out_dir = os.path.abspath(os.path.expanduser(out_dir
+	out_dir = os.path.realpath(os.path.expanduser(out_dir
 		or default_out_dir(root, base)))
 
 	served_root, base_url = jupyter_root(under=out_dir)
@@ -757,7 +772,7 @@ def export(root, path):
 		+ '</script>\n<script type="module">\n' + inline(read('dashboard.js'))
 		+ '\n</script>')
 
-	path = os.path.abspath(os.path.expanduser(path))
+	path = os.path.realpath(os.path.expanduser(path))
 	with open(path, 'w') as out:
 		out.write(page)
 
@@ -821,7 +836,7 @@ def main(argv=None):
 		# second --start reports it instead of starting one beside it.
 		live = [entry['out_dir'] for entry in publishers(root)]
 		default = default_out_dir(root)
-		out_dir = os.path.abspath(os.path.expanduser(args.out or (default
+		out_dir = os.path.realpath(os.path.expanduser(args.out or (default
 			if default in live or not live else live[0])))
 
 		print(make_notebook(root, path=args.path, out_dir=out_dir,

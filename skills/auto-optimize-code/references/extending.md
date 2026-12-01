@@ -47,7 +47,7 @@ outputs from `AUTOOPT_REF`, which its command sets
 |---|---|
 | `AUTOOPT_TMPDIR` | the folder the scripts put temporary files in |
 | `AUTOOPT_BUSY_PERCENT` | overrides `busy_percent` |
-| `AUTOOPT_SKIP_QUIET_CHECK=1` | skips the busy check before A0, in `width` and in `busy`; the way past it on a machine without `/proc` |
+| `AUTOOPT_SKIP_QUIET_CHECK=1` | skips the busy check before A0, in `width` and in `busy`; use only when intentionally measuring without the contention check |
 | `AUTOOPT_SKIP_SPEC_CHECK=1` | skips the refusals while `spec.md` has a TODO line, for tests and scripted searches |
 | `CUDA_VISIBLE_DEVICES` | when set, taken as the GPUs this process already holds under a lease, so `gpu_command` is not run |
 | `CLAUDE_CODE_SESSION_ID` | recorded by `init` as `origin.session`; `tokens` adds the project folder holding that session's transcript to the folders it reads |

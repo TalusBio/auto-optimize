@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import time
+import tempfile
 import argparse
 import subprocess
 import concurrent.futures
@@ -64,6 +65,11 @@ def run_one(name):
 
 
 def main(argv=None):
+	# Darwin may expose the same temporary directory through /var and
+	# /private/var. Use the physical path in shell and Git fixtures.
+	if sys.platform == 'darwin':
+		os.environ['TMPDIR'] = os.path.realpath(tempfile.gettempdir())
+
 	parser = argparse.ArgumentParser(description=__doc__,
 		formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('names', nargs='*', help='test files to run, by name '

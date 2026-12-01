@@ -20,7 +20,7 @@ These are the only places a subagent writes outside its iteration directory.
 Append only, so the miner and the iteration subagents cannot clobber each other: each writes
 its entries to `$DIR/probe/ledger.txt` and appends them under the ledger's
 lock with `python3 $AO/autoopt.py ledger $WORK --by <label> --add
-$DIR/probe/ledger.txt` (Linux `flock`). An entry is one to three lines:
+$DIR/probe/ledger.txt` (`fcntl.flock`). An entry is one to three lines:
 
 ```markdown
 - [machine] AVX-512 VNNI present; 32 MB L3 per 8-core group (A0, root A0).
@@ -69,11 +69,16 @@ candidates:
 - a profiler wrapper that knows the platform's pitfalls;
 - a cached scratch build (below).
 
-Each tool gets a row in `tools/README.md`, appended under a lock
-(`T=$WORK/autooptimize/tools/README.md; flock "$T" -c "cat >> '$T'" <
-$DIR/probe/row.md`, Linux): what it does, typical use, and its measured
-cost. A tool's interface is documented
-there, not only in a docstring.
+Each tool gets a row in `tools/README.md` with its purpose, typical use,
+and measured cost. Document its interface there. Append under a file lock:
+
+```bash
+python3 -c 'import fcntl, sys
+with open(sys.argv[1], "a") as table, open(sys.argv[2]) as row:
+    fcntl.flock(table, fcntl.LOCK_EX)
+    table.write(row.read())
+' "$WORK/autooptimize/tools/README.md" "$DIR/probe/row.md"
+```
 
 ## The checker library
 

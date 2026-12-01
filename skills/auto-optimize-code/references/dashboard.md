@@ -178,7 +178,7 @@ the next poll plus a re-run of the cell.
 | Numbers from another search | a publisher of another search held that output directory. `show()` replaces it and says so; `--status` shows which search each watches |
 | Charts replaced by "Plotly failed to load" | plotly is not installed where the publisher runs: `pip install plotly` |
 | `error: --export inlines plotly.min.js …` | the same, for `--export` |
-| Host summary or process table says psutil is not installed | `pip install psutil`. Without `/proc` (macOS), psutil is also the only way `--status` finds publishers |
+| Host summary or process table says psutil is not installed | `pip install psutil`. On macOS the skill also uses psutil for CPU and process monitoring |
 | GPU cards dimmed, **GPU reading N old: nvidia-smi is slow or failing** | the GPU query (NVML, or nvidia-smi where NVML will not load) has not answered for that long; the cards are its last answer. `time nvidia-smi` on the host. Publishers share one query, so many searches do not slow it |
 | A timed GPU call is sometimes 0.2-2 s slower, the delay in its first allocations after `torch.cuda.empty_cache()` | each new nvidia-smi process stalls cudaMalloc in every CUDA process on the host while it starts. The publishers read through NVML and share one sample, so they start none; look for anything else on the host that runs nvidia-smi on a timer or on every command |
 | GPU cards vanish and return, the notebook jumps, `--status` lists several pids for one search | several publishers write one search's payload. Re-run the cell or `--start`: it stops the extra writers |

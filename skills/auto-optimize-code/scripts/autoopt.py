@@ -297,9 +297,28 @@ WORKERS_ESCAPE = ('without /proc the count cannot be checked: remove "workers" '
 	'from config.json to run without the check')
 
 
+def darwin_processes():
+	"""Load the macOS backend only for commands that use host telemetry."""
+
+	try:
+		import darwin_processes as backend
+	except ImportError:
+		raise RuntimeError('macOS CPU monitoring requires psutil in the '
+			'python3 environment that runs the skill') from None
+	return backend
+
+
+def macos_gpu_guard(config):
+	if sys.platform == 'darwin' and config.get('gpu', True):
+		fail('macOS supports CPU searches only; run this CUDA search on Linux')
+
+
 def busy_threads(pid):
 	"""`(threads running, processes)` in the process tree under `pid` now:
 	a thread counts when the kernel shows it running or runnable (`R`)."""
+
+	if sys.platform == 'darwin':
+		return darwin_processes().busy_threads(pid)
 
 	need_proc('counting the threads a run has running (config.json '
 		'"workers")', WORKERS_ESCAPE)
@@ -338,7 +357,11 @@ def sample_busy(pid, stop, found, every=0.1):
 	in `found` (`busy_peak`, `procs_peak`, `samples`)."""
 
 	while not stop.wait(every):
-		busy, procs = busy_threads(pid)
+		try:
+			busy, procs = busy_threads(pid)
+		except (OSError, RuntimeError) as error:
+			found['error'] = str(error)
+			return
 		found['busy_peak'] = max(found.get('busy_peak', 0), busy)
 		found['procs_peak'] = max(found.get('procs_peak', 0), procs)
 		found['samples'] = found.get('samples', 0) + 1
@@ -357,8 +380,15 @@ def run_shell(line, cwd, stdout=None, env=None, timeout=None, sample=None):
 	if sample is not None:
 		# Here, before the command starts: the sampling thread could only
 		# stop itself.
-		need_proc('counting the threads a run has running (config.json '
-			'"workers")', WORKERS_ESCAPE)
+		if sys.platform == 'darwin':
+			try:
+				darwin_processes().busy_threads(os.getpid())
+			except (OSError, RuntimeError) as error:
+				sample['error'] = str(error)
+				return 1, False
+		else:
+			need_proc('counting the threads a run has running (config.json '
+				'"workers")', WORKERS_ESCAPE)
 
 	process = subprocess.Popen(line, shell=True, cwd=cwd, stdout=stdout,
 		stderr=subprocess.STDOUT if stdout is not None else None,
@@ -367,12 +397,18 @@ def run_shell(line, cwd, stdout=None, env=None, timeout=None, sample=None):
 	LIVE.add(process)
 	stop = threading.Event()
 
+	sampler = None
 	if sample is not None:
-		threading.Thread(target=sample_busy, args=(process.pid, stop, sample),
-			daemon=True).start()
+		sampler = threading.Thread(target=sample_busy,
+			args=(process.pid, stop, sample), daemon=True)
+		sampler.start()
 
 	try:
-		return process.wait(timeout=timeout or None), False
+		code = process.wait(timeout=timeout or None)
+		stop.set()
+		if sampler is not None:
+			sampler.join()
+		return (1 if sample and sample.get('error') else code), False
 	except subprocess.TimeoutExpired:
 		kill_group(process)
 		return -9, True
@@ -698,6 +734,7 @@ def hold_lease(config, argv=None):
 	if not config.get('gpu', True):
 		return None
 
+	macos_gpu_guard(config)
 	devices = os.environ.get('CUDA_VISIBLE_DEVICES')
 	# Set by the waiting parent: touching it says the allocator started us.
 	mark = os.environ.pop('AUTOOPT_LEASE_MARK', None)
@@ -1562,6 +1599,9 @@ def copied_sources(sources):
 
 
 def init(args):
+	if sys.platform == 'darwin' and args.gpu_command:
+		fail('--gpu-command requires Linux with CUDA; macOS searches use CPUs')
+
 	root = os.path.abspath(os.path.expanduser(args.root))
 
 	if not root.endswith('autooptimize'):
@@ -1600,7 +1640,7 @@ def init(args):
 		'seed_base': args.seed_base,
 		'gpus_per_agent': args.gpus_per_agent,
 		'timeout_seconds': args.timeout,
-		'gpu': not args.no_gpu,
+		'gpu': sys.platform != 'darwin' and not args.no_gpu,
 		'gpu_command': args.gpu_command,
 		'floor': args.floor,
 		'workers': args.workers,
@@ -3728,7 +3768,7 @@ def width_measure(root, args):
 				.format(rep + 1, n, fmt(statistics.median(values)),
 					fmt(worst(values)), '{} before they started'.format(
 						machine_words(machine)) if machine else 'idle share '
-						'unknown (no /proc)'), flush=True)
+						'unknown (CPU counters unavailable)'), flush=True)
 
 	alone, tolerance, supported = width_verdict(table, minimize)
 
@@ -6670,6 +6710,11 @@ def live_runners(root):
 				found.setdefault(int(os.path.basename(path)), []).append(pid)
 				return
 
+	if sys.platform == 'darwin':
+		for pid, argv, cwd in darwin_processes().own_processes():
+			note(pid, argv, cwd)
+		return found
+
 	if os.path.isdir('/proc/self'):
 		for name in os.listdir('/proc'):
 			if not name.isdigit():
@@ -9166,6 +9211,11 @@ def live_publishers(root):
 	base = os.path.expanduser('~/autoopt-monitor')
 	out = []
 
+	if sys.platform == 'darwin':
+		return [{'pid': entry['pid'], 'out_dir': entry['out_dir']}
+			for entry in writer_processes() if search_dir(entry['run']) ==
+			search_dir(root)]
+
 	# Three places a payload directory can be: beside the search (the
 	# default), under the fallback base, or anywhere the writer index names.
 	candidates = [os.path.join(root, 'monitor')]
@@ -9238,10 +9288,61 @@ def search_dir(path):
 	"""`path` as the `autooptimize/` directory: a writer may have been
 	started on it or on the project directory holding it."""
 
-	path = os.path.abspath(os.path.expanduser(path))
+	path = os.path.realpath(os.path.expanduser(path))
 	nested = os.path.join(path, 'autooptimize')
 
 	return nested if os.path.isfile(os.path.join(nested, 'config.json')) else path
+
+
+def proc_own_processes():
+	try:
+		pids = [p for p in os.listdir('/proc') if p.isdigit()]
+	except OSError:
+		return
+	for pid in pids:
+		try:
+			if os.stat('/proc/' + pid).st_uid != os.getuid():
+				continue
+			with open('/proc/{}/cmdline'.format(pid), 'rb') as handle:
+				argv = [arg.decode(errors='replace')
+					for arg in handle.read().split(b'\0') if arg]
+			cwd = os.readlink('/proc/{}/cwd'.format(pid))
+		except OSError:
+			continue
+		yield int(pid), argv, cwd
+
+
+def writer_paths(argv, cwd, pid=None):
+	"""Canonical search and output paths from a writer's argument vector."""
+
+	for index, arg in enumerate(argv):
+		if os.path.basename(arg) == 'monitor_writer.py':
+			break
+	else:
+		return None
+
+	root, out_dir = None, None
+	rest = iter(argv[index + 1:])
+	for arg in rest:
+		if arg == '--out':
+			out_dir = next(rest, None)
+		elif arg.startswith('--out='):
+			out_dir = arg.split('=', 1)[1]
+		elif arg in ('--interval', '--resource-interval'):
+			next(rest, None)
+		elif not arg.startswith('-') and root is None:
+			root = arg
+	if not root or not out_dir:
+		return None
+
+	if cwd is None and not all(os.path.isabs(os.path.expanduser(path))
+			for path in (root, out_dir)):
+		cwd = darwin_processes().working_directory(pid)
+		if cwd is None:
+			return None
+
+	return tuple(os.path.realpath(os.path.join(cwd or os.sep,
+		os.path.expanduser(path))) for path in (root, out_dir))
 
 
 def writer_processes():
@@ -9251,35 +9352,14 @@ def writer_processes():
 
 	found = []
 
-	try:
-		pids = [p for p in os.listdir('/proc') if p.isdigit()]
-	except OSError:
-		return found
+	processes = (darwin_processes().own_processes() if sys.platform == 'darwin'
+		else proc_own_processes())
 
-	for pid in pids:
-		try:
-			if os.stat('/proc/' + pid).st_uid != os.getuid():
-				continue
-			with open('/proc/{}/cmdline'.format(pid), 'rb') as handle:
-				argv = handle.read().decode('utf-8', 'replace').split('\0')
-			cwd = os.readlink('/proc/{}/cwd'.format(pid))
-		except OSError:
-			continue
-
-		at = [i for i, a in enumerate(argv) if a.endswith('monitor_writer.py')]
-		if not at:
-			continue
-
-		rest = [a for a in argv[at[0] + 1:] if a]
-		out_dir = rest[rest.index('--out') + 1] if '--out' in rest[:-1] else None
-		positional = [a for i, a in enumerate(rest) if not a.startswith('-')
-			and (i == 0 or not rest[i - 1].startswith('--'))]
-
-		if out_dir and positional:
-			found.append({'pid': int(pid),
-				'run': os.path.join(cwd, positional[0]),
-				'out_dir': os.path.abspath(os.path.join(cwd,
-					os.path.expanduser(out_dir)))})
+	for pid, argv, cwd in processes:
+		paths = writer_paths(argv, cwd)
+		if paths:
+			found.append({'pid': int(pid), 'run': paths[0],
+				'out_dir': paths[1]})
 
 	return found
 
@@ -11537,6 +11617,16 @@ def tokens(args):
 BACKGROUND = 'background.jsonl'
 
 
+def macos_process_start(pid):
+	if sys.platform == 'darwin':
+		try:
+			identity = darwin_processes().identity(pid)
+			return identity[1] if identity else None
+		except (OSError, RuntimeError):
+			pass
+	return None
+
+
 def start_detached(line, log, root=None):
 	"""Run the shell line `line` detached in a session of its own: its
 	output, then an `exit <code>` line, go to `log`. With `root`, the job is
@@ -11560,8 +11650,8 @@ def start_detached(line, log, root=None):
 
 	if root:
 		with open(os.path.join(root, BACKGROUND), 'a') as out:
-			out.write(json.dumps({'log': log, 'pid': process.pid, 'started':
-				now()}) + '\n')
+			out.write(json.dumps({'log': log, 'pid': process.pid, 'started': now(),
+				'process_start': macos_process_start(process.pid)}) + '\n')
 
 	return process.pid
 
@@ -11599,6 +11689,17 @@ def background_jobs(root):
 
 		if ended:
 			found.append((log, 'finished', ended.group(1)))
+			continue
+
+		if sys.platform == 'darwin':
+			try:
+				current = darwin_processes().identity(entry['pid'])
+				alive = current is not None and entry.get('process_start') in (
+					None, current[1])
+			except (OSError, RuntimeError):
+				# An unreadable process is not known dead.
+				alive = True
+			found.append((log, 'running' if alive else 'died', None))
 			continue
 
 		# Gone, or exited and not reaped by the process that started it.
@@ -11711,6 +11812,12 @@ def cpu_times():
 	"""`(idle, total)` clock ticks over every CPU since boot, from the
 	`cpu` line of /proc/stat (idle counts iowait); None without it."""
 
+	if sys.platform == 'darwin':
+		try:
+			return darwin_processes().cpu_times()
+		except (OSError, RuntimeError):
+			return None
+
 	try:
 		with open(os.path.join(PROC, 'stat')) as handle:
 			fields = handle.readline().split()
@@ -11755,6 +11862,8 @@ class CpuSampler:
 			idle, total = now[0] - self.last[0], now[1] - self.last[1]
 			self.last, self.at = now, time.monotonic()
 			cores = os.cpu_count() or 1
+			if total <= 0 and sys.platform == 'darwin':
+				return None
 			share = min(1.0, max(0.0, idle / total)) if total > 0 else 1.0
 			self.recent = {'cores': cores, 'idle_pct': round(100 * share, 1),
 				'free': int(cores * share)}
@@ -11803,6 +11912,14 @@ def busy_processes(root, seconds=2.0, threshold=None):
 	processes outside this search above `threshold` percent over `seconds`
 	(default `busy_threshold`), from /proc. Stops with the reason where
 	/proc is missing, rather than call the machine quiet."""
+
+	if sys.platform == 'darwin':
+		try:
+			return darwin_processes().busy_processes(
+				os.path.realpath(os.path.dirname(root)), seconds,
+				threshold or busy_threshold(root))
+		except (OSError, RuntimeError) as error:
+			fail('cannot check macOS CPU contention: {}'.format(error))
 
 	need_proc('the busy-machine check', 'set AUTOOPT_SKIP_QUIET_CHECK=1 to '
 		'go on without it')
@@ -11925,6 +12042,16 @@ def live_watch(root):
 	except (OSError, ValueError, KeyError, TypeError):
 		return None
 
+	if sys.platform == 'darwin':
+		try:
+			current = darwin_processes().identity(record['pid'])
+		except (OSError, RuntimeError):
+			return record
+		if not current or 'watch' not in current[0] or (
+				record.get('process_start') not in (None, current[1])):
+			return None
+		return record
+
 	if os.path.isdir('/proc/self'):
 		try:
 			with open('/proc/{}/cmdline'.format(record['pid']), 'rb') as handle:
@@ -11993,7 +12120,8 @@ def watch(args):
 			'brief, no open miner stage or step 2), so nothing to wait for')
 		return 0
 
-	write_json(watch_path(root), {'pid': os.getpid(), 'started': now()})
+	write_json(watch_path(root), {'pid': os.getpid(), 'started': now(),
+		'process_start': macos_process_start(os.getpid())})
 	start = last_busy = time.monotonic()
 	advice = 'run `autoopt.py brief <work> --next`'
 
@@ -12076,6 +12204,12 @@ def wait(args):
 			return True
 		except PermissionError:
 			return False
+		if sys.platform == 'darwin':
+			try:
+				return darwin_processes().identity(args.pid) is None
+			except (OSError, RuntimeError):
+				return False
+
 		# A child of this process that has exited but not been reaped.
 		try:
 			with open('/proc/{}/stat'.format(args.pid)) as infile:

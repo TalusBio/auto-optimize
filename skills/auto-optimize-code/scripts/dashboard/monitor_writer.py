@@ -32,6 +32,7 @@ from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
 
 from scan import RunScanner
 from gpu_scan import shared_dir
@@ -44,7 +45,8 @@ PAYLOADS = ('state.json', 'resources.json')
 # publishes that shape for as long as it lives; the mount compares this stamp
 # and replaces a writer whose stamp differs.
 SOURCES = ('scan.py', 'gpu_scan.py', 'monitor_writer.py',
-	os.path.join('..', 'autoopt.py'))
+	os.path.join('..', 'autoopt.py'),
+	os.path.join('..', 'darwin_processes.py'))
 
 logger = logging.getLogger('autoopt-monitor')
 
@@ -563,6 +565,13 @@ def process_identity(pid):
 	this platform cannot tell: /proc first, then psutil, then only whether
 	the PID exists."""
 
+	if sys.platform == 'darwin':
+		try:
+			import darwin_processes
+			return darwin_processes.identity(pid)
+		except (ImportError, OSError, ValueError):
+			return None
+
 	try:
 		with open('/proc/{}/cmdline'.format(pid), 'rb') as infile:
 			argv = [a.decode(errors='replace') for a in
@@ -639,6 +648,13 @@ def writer_info(out_dir):
 	if started is not None and start is not None and started != start:
 		return None
 
+	if sys.platform == 'darwin':
+		from autoopt import writer_paths
+		paths = writer_paths(argv, None, pid)
+		if paths is None or paths != (os.path.realpath(root),
+				os.path.realpath(out_dir)):
+			return None
+
 	return {'pid': pid, 'root': root, 'code': code or None, 'intervals': clocks}
 
 
@@ -666,7 +682,7 @@ def main(argv=None):
 	logging.basicConfig(level=logging.INFO,
 		format='%(asctime)s %(levelname)s %(message)s')
 
-	out_dir = os.path.abspath(os.path.expanduser(args.out))
+	out_dir = os.path.realpath(os.path.expanduser(args.out))
 	running = alive(out_dir)
 
 	if running:

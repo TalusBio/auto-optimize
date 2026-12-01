@@ -176,7 +176,8 @@ def checks(suite, root):
 		return done.returncode, done.stdout, done.stderr
 
 	def branches(remote):
-		return sh('git', '-C', remote, 'branch', '--list').stdout.split()
+		return sh('git', '-C', remote, 'branch', '--list',
+			'--format=%(refname:short)').stdout.splitlines()
 
 	def calls():
 		return read(log) if os.path.exists(log) else ''

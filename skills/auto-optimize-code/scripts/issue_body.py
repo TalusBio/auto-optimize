@@ -1122,7 +1122,7 @@ def verify_one(args, bug, fields, bins, logs):
 
 	number, slug = bug['number'], bug['slug']
 	base = tempfile.mkdtemp(prefix='verify-{:02d}-{}-'.format(number, slug),
-		dir=args.workdir)
+		dir=os.path.realpath(args.workdir) if args.workdir else None)
 	folders = {name: os.path.join(base, name) for name in ('bin', 'work', 'home',
 		'tmp')}
 	for folder in folders.values():
@@ -2014,7 +2014,7 @@ def main(argv=None):
 		'directories go (default: the system\'s)')
 	verify_parser.add_argument('--path', help='the PATH after the binaries\' '
 		'directory (default: this process\'s)')
-	verify_parser.add_argument('--cpus', help='run under taskset -c CPUS')
+	verify_parser.add_argument('--cpus', help='run under taskset -c CPUS (Linux)')
 	verify_parser.add_argument('--stale', action='store_true', help='run only '
 		'the bugs with no row, a failed row, a row for text that has changed, or '
 		'a row for another binary or --commit; a stale manual row is reported')

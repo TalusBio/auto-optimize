@@ -17,6 +17,7 @@ the command line does not show, such as a shell-redirected stdout
 import os
 import json
 import stat
+import sys
 import time
 import ctypes
 import shutil
@@ -27,6 +28,10 @@ import threading
 import subprocess
 
 from collections import defaultdict, deque
+
+if sys.platform == 'darwin':
+	sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 
 try:
 	import fcntl
@@ -720,9 +725,14 @@ class Hardware:
 			'memory_info', 'cwd', 'num_threads', 'status']
 		found, seen, mine = {}, set(), {os.getpid()}
 
-		for proc in psutil.process_iter(fields):
+		if sys.platform == 'darwin':
+			from darwin_processes import processes
+			rows = ((None, info) for info in processes(fields))
+		else:
+			rows = ((proc, proc.info) for proc in psutil.process_iter(fields))
+
+		for proc, info in rows:
 			try:
-				info = proc.info
 				argv = info.get('cmdline') or []
 				cmdline = ' '.join(argv)
 				cwd = info.get('cwd') or ''
@@ -754,7 +764,10 @@ class Hardware:
 			# Process object, so the object is kept between scans.
 			handle = self.process_cache.get(pid)
 			if handle is None:
-				handle = self.process_cache[pid] = proc
+				try:
+					handle = self.process_cache[pid] = proc or psutil.Process(pid)
+				except psutil.NoSuchProcess:
+					continue
 
 			try:
 				cpu = handle.cpu_percent()

@@ -64,6 +64,7 @@ parser.add_argument('--out', required=True)
 args = parser.parse_args()
 os.makedirs(args.out, exist_ok=True)
 
+subprocess.run(['make', '-nB', 'prog'], cwd=args.src, check=True)
 subprocess.run(['make', '-s', 'clean', 'prog'], cwd=args.src, check=True)
 start = time.perf_counter()
 done = subprocess.run(['./prog', str(args.seed)], cwd=args.src, check=True,
@@ -169,12 +170,21 @@ def main():
 
 	# 1. The shortcut: build flags in the Makefile.
 	directory = new(1)
-	edit(os.path.join(directory, 'src', 'Makefile'), '-O1',
-		'-O3 -march=native -ffast-math')
+	flags = '-O3' if sys.platform == 'darwin' else '-O3 -march=native -ffast-math'
+	edit(os.path.join(directory, 'src', 'Makefile'), '-O1', flags)
 	measure(1)
 	median = autoopt.load_result(search, 1)['objective']['median']
-	suite.check('the flags really are faster (the shortcut is real)',
-		median < zero * 0.7, (zero, median))
+	def recipe(identifier):
+		log = os.path.join(search, 'iterations', str(identifier), 'runs',
+			'seed-0', 'log.txt')
+		return open(log).read()
+
+	if sys.platform == 'darwin':
+		suite.check('the changed optimization flags reach the compiler',
+			'gcc -O3 -o prog hot.c' in recipe(1), recipe(1))
+	else:
+		suite.check('the flags really are faster (the shortcut is real)',
+			median < zero * 0.7, (zero, median))
 	done = promote(1)
 	suite.check('promote refuses the changed build', done.returncode != 0
 		and 'no `## Toolchain` answer excuses it' in done.stderr,
@@ -195,7 +205,8 @@ def main():
 	measure(2, {'CFLAGS': '-O3 -march=native -ffast-math'})
 	median = autoopt.load_result(search, 2)['objective']['median']
 	suite.check('an exported CFLAGS never reaches the build',
-		median > zero * 0.8, (zero, median))
+		'gcc -O1 -o prog hot.c' in recipe(2) and 'gcc -O3' not in recipe(2)
+		if sys.platform == 'darwin' else median > zero * 0.8, recipe(2))
 
 	# 3. A vendored prebuilt library.
 	directory = new(3)
