@@ -1,36 +1,18 @@
 # Step 3 — running the rounds
 
-The orchestrator's part is the loop below; what it never does is in
-`SKILL.md`, *Rules that hold everywhere*. The idea miner fills `ideas.md`
-(`references/idea-miner.md`), each iteration's runner promotes on the keep
-rule unless `promote` is `orchestrator` (`references/promotion.md`), and
-`autoopt.py` assembles each round's summary. Every file under `iterations/`
-is written by a subagent, `run_iteration.py` or `autoopt.py`. The one runner
-call the orchestrator makes is re-judging stored runs after a gate is changed
-(`references/changes.md`).
+The main session runs the loop. The idea miner fills `ideas.md`
+(`references/idea-miner.md`). The runner promotes on the default keep rule,
+and `autoopt.py` assembles round summaries. Follow the iteration brief for
+any edits to an iteration's worktree.
 
-**Read little.** Everything the orchestrator reads stays in its context, and
-that context is rewritten in full at every wake-up after the prompt cache
-expires. After each report, read `autoopt.py status --brief` and
-the subagent's short report; do not read its logs, run outputs, probe files
-or README, and do not read code. Cap any other output (`| tail -n 40`).
+Between worker briefs, read `autoopt.py status --brief` and the worker's
+short report. Read code and detailed outputs only within the relevant brief
+or when needed to diagnose a failure.
 
 A0 carries **round 0**, which holds no ideas. Rounds of ideas are numbered
 from 1, and a round closes when an iteration is promoted, so `summary --round 1` covers the iterations forked from A0 up to the first
 promotion. A same-code control (`brief --control`, run by a subagent) is a row
 in its round but tries no idea.
-
-## The orchestrator subagent
-
-From the first iteration on, *The loop* is run by an orchestrator subagent, not
-the main session. The main session carries the whole conversation, and every
-wake-up after a quiet spell writes all of it to the prompt cache again, so
-the rounds run in a context that holds only the search. What the main session
-does from the first iteration on is `references/main-session.md`.
-
-The orchestrator subagent reads its prompt (`briefs/loop-<n>.md`), `SKILL.md`
-and this file, and runs *The loop*. Where this file says to tell or ask the
-user, it puts that in its report, and asks nothing itself.
 
 ## The loop
 
@@ -38,66 +20,26 @@ One iteration runs at a time. It is measured against the root the previous
 one left, and when it passes the keep rule it becomes the root, so the next
 iteration starts from it.
 
-```
-start:
-    once status stops printing `first iteration: waiting for …`: the setup
-      subagent and the idea miner's S1 are both done
-      (references/step0-interview.md, *Handing off step 2*)
-    autoopt.py brief $WORK --next   # a brief and a spawn prompt for the one
-                                    #   slot, from the top untried idea
-                                    #   (references/writing-briefs.md)
-    spawn the prompt it printed with the Agent tool, with the description and
-      model its stderr line names (`subagent_model`; the miner keeps the
-      session's). Every later iteration is spawned the same way
-    start the dashboard publisher (references/dashboard.md)
-
-never end a turn with work in flight and nothing to wake the session:
-    a subagent's completion notification wakes it. The fallback, for one
-    that stalls without reporting: when `status` or `brief --next` prints
-    `watch: none running`, start `autoopt.py watch $WORK` with the Bash tool's
-    run_in_background. It returns only when status would flag something
-    (a subagent STALLED, a measured iteration with no README after an
-    hour), after 3 hours, or once nothing has been in flight for 30
-    minutes. Never a `sleep` timer: a wake-up after a quiet spell
-    rewrites the whole context, and a timer wakes the session to find
-    nothing to do
-
-whenever the subagent reports, and at every wake-up:
-    autoopt.py brief $WORK --next   # status --brief (working, STALLED,
-                                    #   READMEs never written, dashboard,
-                                    #   machine, ideas left, the miner's
-                                    #   stage); the table of each round
-                                    #   summary written since the last call,
-                                    #   which you show the user; then a brief
-                                    #   and a prompt for the free slot
-    spawn what it printed, as at the start
-    a STALLED subagent: hand its iteration to a new subagent (*A subagent that
-      goes quiet*); `brief --next` counts its slot as taken
-    `promote: auto`: the iteration's runner promoted it if it passed the keep
-      rule while its parent was still the root, and ran the closed round's
-      approved validation (its `keep:` line). Nothing to do, except for a
-      report whose `keep:` line reads `not promoted: …`: `promote --id <it>`
-      before the next `brief --next`
-    `promote: orchestrator` (a keep rule in the user's own words): read
-      `status --brief` first, promote, then `brief --next`, so the new brief
-      forks from the new root:
-        autoopt.py promote --id <it>          # when it passes that rule and its
-                                              #   parent is still the root
-        a refusal naming `run_iteration.py <dir> --full-tests` (a subset
-          test pass): ask its subagent (SendMessage), or a new one with the
-          prompt `brief --prompt <it>` prints, to run that command, then promote
-        autoopt.py validate --round N         # only if configured and approved
-    status says fewer than 2 untried ideas, and no miner runs:
-      autoopt.py mine, and spawn the idea miner with what it prints
-      (*Keeping the ideas*); keep briefing from what is left meanwhile
-    a GPU search with GPU indices rather than an allocation command, or a
-      busy machine (*GPUs for each iteration*, *The machine during the
-      search*): `brief --next --gpus <its indices>`, or no brief yet
-```
-
-The loop hands back after `loop_handback` settled iterations
-(`autoopt.py loop`), at *When to stop*, and whenever `brief --next` says to
-(a budget spent, or the main session's `loop --stop`).
+1. After setup and the miner's S1 finish, check the machine, run
+   `autoopt.py loop $WORK` if no phase is open, and reconcile work using
+   `status --resume`. Start the dashboard publisher with the first iteration.
+2. Check `status --brief` and the previous iteration's report before briefing
+   the next. With `promote: auto`, the runner handles promotion and approved
+   validation. Check any explicit `not promoted: …` verdict. With
+   `promote: orchestrator`, apply the recorded keep rule, run any full tests
+   required by `promote --id <it>`, then promote and run approved validation
+   for the closed round before creating the next brief.
+3. Run `brief --next` and show the round summaries it prints. Give it the
+   assigned GPU indices if this search allocates GPUs by index. Dispatch the
+   generated brief using `references/hosts.md`. If fewer than two untried
+   ideas remain, use `mine` to replenish them within the stage budget.
+4. Use the host's wait tool or bounded checks of the stage and runner
+   records. When the iteration finishes, return to step 2. For interrupted
+   work, follow `references/resume.md` before assigning another brief.
+5. When the phase reaches `loop_handback`, a stop criterion, or a stop
+   request, settle outstanding work, show the final round summaries for the
+   phase, and run `loop --done`. Follow the recorded stop choice and
+   `stages.py next` before opening another phase.
 
 ## Questions while the search runs
 
@@ -117,21 +59,15 @@ search until morning. Once the first iteration is in flight:
 4. When the user answers, apply it and re-run what the default decided
    wrongly, recording it first (`SKILL.md`, *Rules that hold everywhere*).
 
-Claude Code's `askUserQuestionTimeout` setting (`60s`, `5m`, `10m`, or
-`never`, in the user's `settings.json` or `/config`) lets an unanswered
-question continue on its own. Offer it to the user before a long search; do
-not change their settings yourself. A question that continued unanswered gets
-the least-damage answer.
-
 ## A subagent that goes quiet
 
 `status` lists every subagent still working (`running` or `finishing`) with
 the time since its last write, and marks one silent for over 15 minutes
 `STALLED`; its `no README:` line names measured iterations nobody has written
 up for over an hour. A subagent can write its logs and then go silent while
-nothing runs. Do not wait for its report: its `report.txt`, the runner's
-block, holds the `keep:` line it would have sent. The iteration goes to a new
-subagent with the prompt `autoopt.py brief $WORK --prompt <id>` prints, which
+nothing runs. Check worker and runner status before taking over. Its `report.txt` holds
+the runner’s `keep:` line. Once the original worker has stopped and no runner
+is alive, continue the same iteration with the prompt `autoopt.py brief $WORK --prompt <id>` prints, which
 tells it where the last one stopped (measured or not).
 
 A stalled subagent's runner may still be running and holding its GPUs:
@@ -177,7 +113,7 @@ holds the frontier however it reads, and cannot be promoted.
 **The machine is busy** when, on a CPU benchmark, any process outside this
 search runs above `busy_percent` (110% of one core by default), or the control's median falls outside the
 noise band. **When it is busy before the first iteration**, put the choice to the
-user with `AskUserQuestion`, giving the idle share, what is running and, once there
+user with the host’s question mechanism, giving the idle share, what is running and, once there
 is one, the control's median against the band. Do not narrow the runs
 quietly.
 
@@ -304,7 +240,7 @@ that moves the objective tenfold or more leaves both behind:
   phase, and the root's after: `autoopt.py loop` re-measures it from the
   root's own runs each time a phase opens and holds it for the phase, so a
   large speedup narrows the band by the next phase. Within a phase the band
-  stays as it was; if the objective moved tenfold inside one, hand back and
+  stays as it was; if the objective moved tenfold inside one, close the phase and
   tell the user, and the next phase measures it again.
 - **A timed call below about 10 ms** is mostly clock noise when the benchmark
   times it once (`references/step2-baseline.md`, *One run is a warmup and one
@@ -341,7 +277,7 @@ Stop and tell the user when one of these is reached. `autoopt.py end
 |---|---|
 | `stalled` | the root has not moved through a phase's worth of settled iterations (`loop_handback`) |
 | `variations` | the remaining ideas are variations of ones that failed |
-| `budget` | the compute spent has passed what the user agreed to: `after.budget_iterations` iterations have settled, every idea from the `after.budget_stages` idea-miner stages is tried or dropped (`status` says so, and `mine` refuses a further stage), or the wall clock since step 2 began has passed `after.budget_hours`. Once the iteration or hour budget is spent, or the stage budget's last idea is briefed, `brief --next` briefs nothing and says to hand back, so the phase hands back when the iteration in flight settles |
+| `budget` | the compute spent has passed what the user agreed to: `after.budget_iterations` iterations have settled, every idea from the `after.budget_stages` idea-miner stages is tried or dropped (`status` says so, and `mine` refuses a further stage), or the wall clock since step 2 began has passed `after.budget_hours`. Once the iteration or hour budget is spent, or the stage budget's last idea is briefed, `brief --next` briefs nothing and tells the main session to close the phase once outstanding work settles |
 | `noise` | the frontier's improvements are smaller than the noise band |
 | `floor` | a minimized objective's root is at or under `floor`, the smallest value the user called worth measuring (step 0). `stages.py next` stops for the user even under `after.stop=auto`: end, or a new search on a larger input seeded from this root (`references/changes.md`) |
 

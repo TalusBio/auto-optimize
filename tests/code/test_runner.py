@@ -894,10 +894,10 @@ def setup_step(suite, base):
 		'continues from the notes', 'They answered: "one"' in out
 		and 'notes.md' in out and autoopt.load_state(search)['setup'][
 			'status'] == 'open', out[:700])
-	message = out.split('If it is gone')[0]
+	message = out.split('If the worker cannot receive')[0]
 	suite.check('and, first, a short message for the subagent that asked',
 		out.startswith('Send this to the setup subagent that asked '
-			'(SendMessage):') and 'answered your question ("Width 1 or 2? '
+			'(worker messaging):') and 'answered your question ("Width 1 or 2? '
 		'Recommended: 1"): "one"' in message and len(message) < 600,
 		message)
 
@@ -2454,8 +2454,8 @@ def reporting(suite, base):
 		and '## The idea' not in done.stdout and '## The idea' in written
 		and len(done.stdout) < 2000, done.stdout)
 	suite.check('with the Agent call\'s description and model on stderr',
-		done.stderr == 'spawn with the Agent tool: description "A4: third '
-		'idea", model opus\n', done.stderr)
+		done.stderr == 'worker brief: description "A4: third '
+		'idea", model inherit\n', done.stderr)
 	suite.check('the brief names no glossary to read and no new command',
 		'glossary' not in written and 'autoopt.py new' not in written,
 		written[:600])
@@ -2599,13 +2599,13 @@ def reporting(suite, base):
 		and 'the user asked for two GPUs' in spec, spec[-400:])
 	suite.check('a gate change says to re-run the baseline',
 		'--rerun' in out, out)
-	out = call([AUTOOPT, 'config', search, '--set', 'subagent_model=gpt',
+	out = call([AUTOOPT, 'config', search, '--set', 'subagent_model=',
 		'--reason', 'test'], expect=(1,))
-	suite.check('an unknown model is refused', 'subagent_model is one of' in out,
+	suite.check('an empty model is refused', 'subagent_model must be nonempty' in out,
 		out[-200:])
-	call([AUTOOPT, 'config', search, '--set', 'subagent_model=sonnet',
+	call([AUTOOPT, 'config', search, '--set', 'subagent_model=gpt-6.2-sol',
 		'--reason', 'test'])
-	suite.check('status shows the subagent model', 'subagent model: sonnet' in
+	suite.check('status shows the subagent model', 'subagent model: gpt-6.2-sol' in
 		call([AUTOOPT, 'status', search, '--brief']))
 
 	# The round summary's three sections, assembled from the records.
@@ -2698,11 +2698,10 @@ def phase_band(suite, base):
 	inherited = autoopt.load_result(search, 1)['noise_band']
 	call([AUTOOPT, 'promote', search, '--id', '1'])
 
-	out = call([AUTOOPT, 'loop', search])
+	call([AUTOOPT, 'loop', search])
 	state = autoopt.load_state(search)
 	suite.check('opening a phase re-measures the band from the root',
-		state['band']['id'] == 1 and state['band']['spread'] < wide / 10
-		and 'Noise band: its reference spread was re-measured' in out,
+		state['band']['id'] == 1 and state['band']['spread'] < wide / 10,
 		(state.get('band'), wide))
 	call([AUTOOPT, 'new', search, '--id', '2', '--title', 'next',
 		'--category', 'MISC'])
@@ -3753,8 +3752,7 @@ def quiet_check(suite, base):
 
 
 def orchestrator_phases(suite, base):
-	"""`loop`: the orchestrator subagent's phases, the prompt that runs
-	them, and the hand-back `brief --next` calls for."""
+	"""`loop`: coordinator phases, resume, and when to stop briefing."""
 
 	search = make_search(os.path.join(base, 'phases'), staged=False, runs=2)
 	state = autoopt.load_state(search)
@@ -3773,24 +3771,17 @@ def orchestrator_phases(suite, base):
 	done = subprocess.run([sys.executable, AUTOOPT, 'loop', search],
 		capture_output=True, text=True)
 	prompt = open(os.path.join(search, 'briefs', 'loop-1.md')).read()
-	suite.check('loop opens phase 1 and prints a short prompt: its file, '
-		'SKILL.md and the loop, with status --resume', done.returncode == 0
-		and all(name in done.stdout for name in ('briefs/loop-1.md',
-			'SKILL.md', 'references/step3-rounds.md', 'status'))
-		and '--resume' in done.stdout and 'Orchestrator: phase 1' in done.stderr
-		and 'the session\'s model' in done.stderr, done.stdout + done.stderr)
-	suite.check('its prompt says when to hand back and what to report',
-		'this phase has seen 2 iterations settle' in prompt
-		and '## What to report back' in prompt and 'loop {} --done'.format(
-			os.path.dirname(search)) in prompt, prompt)
+	suite.check('loop opens phase 1 for the main session', done.returncode == 0
+		and 'references/step3-rounds.md' in done.stdout
+		and 'status' in prompt and '--resume' in prompt and not done.stderr,
+		done.stdout + done.stderr)
 	out = call([AUTOOPT, 'loop', search], expect=(1,))
-	suite.check('a second phase is refused while one is open', 'phase 1 of the '
-		'orchestrator subagent is open' in out, out)
-	call([AUTOOPT, 'loop', search, '--force'])
-	out = call([AUTOOPT, 'status', search, '--brief'])
-	suite.check('--force opens the next, and status shows its progress',
-		'orchestrator subagent: phase 2, since ' in out and '0 of 2 '
-		'iterations settled in it' in out, out[:900])
+	suite.check('a second phase is refused while one is open',
+		'search phase 1 is open' in out and 'status --resume' in out, out)
+	call([AUTOOPT, 'status', search, '--resume'])
+	suite.equal('resuming preserves the phase and noise band',
+		(autoopt.load_state(search)['loop']['phase'],
+			autoopt.load_state(search)['band']['phase']), (1, 1))
 
 	for identifier in (1, 2):
 		add(search, identifier, 0.5 + identifier / 10)
@@ -3806,7 +3797,7 @@ def orchestrator_phases(suite, base):
 	out = call([AUTOOPT, 'brief', search, '--next'], expect=(0,))
 	suite.check('at its count, brief --next briefs nothing more and waits for '
 		'what is in flight', 'nothing more is briefed in it' in out
-		and 'Hand back once the 1 in flight have reported' in out
+		and 'Close the phase once the 1 in flight have reported' in out
 		and not os.path.exists(os.path.join(search, 'briefs', '4.md')), out[-600:])
 	bench(autoopt.iteration_dir(search, 3), 0.6)
 	call([RUNNER, autoopt.iteration_dir(search, 3)])
@@ -3815,20 +3806,25 @@ def orchestrator_phases(suite, base):
 		handle.write(NOTES)
 	call([AUTOOPT, 'finish', search, '--id', '3'], expect=(0,))
 	out = call([AUTOOPT, 'brief', search, '--next'], expect=(0,))
-	suite.check('and with nothing in flight, says to hand back now',
-		'Nothing is in flight: hand back now' in out, out[-400:])
+	suite.check('and with nothing in flight, says to close the phase',
+		'Nothing is in flight: close the phase now' in out, out[-400:])
 	call([AUTOOPT, 'loop', search, '--done'])
 	call([AUTOOPT, 'loop', search])
 	out = call([AUTOOPT, 'loop', search, '--stop'])
 	out = call([AUTOOPT, 'brief', search, '--next'], expect=(0,))
 	suite.check('loop --stop: the open phase briefs nothing and is told to '
-		'hand back', 'asked phase' in out and 'Hand back' in out and not
+		'close', 'asked phase' in out and 'Close the phase' in out and not
 		os.path.exists(os.path.join(search, 'briefs', '4.md')), out[-600:])
 	call([AUTOOPT, 'loop', search, '--done'])
 	out = call([AUTOOPT, 'brief', search, '--next'], expect=(0,))
 	suite.check('once the phase is closed, brief --next briefs again',
 		os.path.exists(os.path.join(search, 'briefs', '4.md'))
-		and 'orchestrator subagent: phase' not in out, out[-600:])
+		and 'main session: phase' not in out, out[-600:])
+	resume = call([AUTOOPT, 'status', search, '--resume'])
+	suite.check('resume finds the reserved ID before its worktree exists',
+		'A4: brief written, worktree absent' in resume
+		and '--prompt 4' in resume, resume[-800:])
+
 
 
 def tree_reference(suite, base):

@@ -1,30 +1,16 @@
 ---
 name: auto-optimize-code
 description: >-
-  Search for a faster, leaner or smaller implementation of code by running
-  many small experiments and keeping what survives. Use when asked to
-  optimize, speed up or slim a function, a script, a command-line tool or a
-  library, or to search over implementations of it for speed, memory or output
-  size; to improve one number while another must not move ("faster, but
-  outputs match to 1e-5"); to check on a running search or read what one
-  found ("how is the search going", "what is on the frontier", "what did A7
-  try"); to end, resume or finish one; or to ship the winner ("ship it",
-  "open a PR with the result", "apply the change to my script"): written
-  into the original files, as a branch, or as an optimization PR, a
-  unit-test PR and a bug report on GitHub, reviewed before posting. Covers
-  the objective/gate/observer interview, a git worktree per iteration,
-  optimizing a copy of a GitHub repository, new unit tests as a gate, a setup
-  subagent for the benchmark and baseline, median-of-N-seeds against a noise
-  band, a tree search that promotes each kept change, generated briefs and
-  READMEs, the paired timing of the winner, shipping, the final report, and
-  the dashboard. Router skill: read the step's reference file under `references/`
-  before doing that step's work.
+  Run a measured search for faster, leaner or smaller code. Use when asked to
+  optimize code for speed, memory or output size while preserving correctness,
+  or to inspect, resume, end or ship the results of an existing auto-optimize
+  search. Uses isolated Git worktrees, correctness gates and paired benchmarks.
 ---
 
 # auto-optimize-code
 
 Turn "make this better" into a search that runs itself: a benchmark that
-emits numbers, a baseline, then one subagent at a time, each trying one
+emits numbers, a baseline, then one iteration at a time, each trying one
 idea and reporting a median over seeds.
 
 Developed at the [Programmable Genomics Laboratory](https://programmable-genomics.github.io) @ UMass Chan Medical School.
@@ -69,7 +55,7 @@ A round ends when an iteration is promoted.
 | For | Needs |
 |---|---|
 | everything | Linux, Python 3.9 or later, git. The core scripts use only the standard library |
-| the orchestration | Claude Code's Agent (subagents) and AskUserQuestion tools; SendMessage and Monitor where available |
+| the orchestration | interactive chat and shell; worker delegation when available |
 | a GPU search | `CUDA_VISIBLE_DEVICES`, set by the machine's GPU allocator, or by `env CUDA_VISIBLE_DEVICES=<index>` on a machine with none; either is recorded as `gpu_command` |
 | the dashboard in a notebook | JupyterLab, IPython and plotly; psutil for the host and process panels |
 | a static dashboard (`--export`) | plotly |
@@ -79,13 +65,11 @@ Linux-only commands (`flock`, `/proc`, `/sys`) are marked where used.
 
 ## Paths in every command
 
-```bash
-AO=${CLAUDE_SKILL_DIR}/scripts   # ${CLAUDE_SKILL_DIR}: the directory holding this SKILL.md
-WORK=<the search's directory: the one holding autooptimize/>
-```
+Set `AO` to the absolute directory containing this loaded `SKILL.md`, followed
+by `/scripts`. Set `WORK` to the absolute search directory that holds
+`autooptimize/`. Quote both paths in shell commands. Generated briefs supply both.
 
-Every reference file uses these. If `${CLAUDE_SKILL_DIR}` is not expanded,
-write this file's directory as an absolute path. A brief gives both, absolute.
+Read `references/hosts.md` for dispatch, user input, and waiting on this host.
 
 ## The steps
 
@@ -94,10 +78,10 @@ advance.
 
 | Step | Do | Read |
 |---|---|---|
-| 0 | **REQUIRED first:** interview the user, choose the search directory, `init`, fill in `spec.md`, then spawn the setup subagent (`autoopt.py setup`); the idea miner follows when setup is done (`autoopt.py mine`), because it prices ideas against A0's profile | `references/step0-interview.md` |
-| 1 | Repository mode, on a yes at step 0 only: write the new unit tests in a clone, passing on the base in every CI configuration, then `init` on it and spawn the setup subagent, and the miner once setup is done | `references/step1-unit-tests.md` |
+| 0 | **REQUIRED first:** interview the user, choose the search directory, `init`, fill in `spec.md`, then dispatch the setup worker (`autoopt.py setup`); the idea miner follows when setup is done (`autoopt.py mine`), because it prices ideas against A0's profile | `references/step0-interview.md` |
+| 1 | Repository mode, on a yes at step 0 only: write the new unit tests in a clone, passing on the base in every CI configuration, then `init` on it and dispatch the setup worker, and the miner once setup is done | `references/step1-unit-tests.md` |
 | 2 | The setup subagent's: write the benchmark, check its seeding, prove its gates and checks, measure the width, run the baseline A0, seed the ledger, write A0's README, close with `setup --done`. The main session relays its questions to the user | the setup subagent: `references/step2-baseline.md`; the main session: `references/main-session.md` |
-| 3 | Once setup and the miner's S1 are done, `autoopt.py loop` starts the orchestrator subagent, which runs the rounds and hands back with the round tables to show the user; start the next phase | `references/step3-rounds.md`, *The orchestrator subagent* |
+| 3 | Once setup and the miner's S1 are done, `autoopt.py loop` opens the phase; the main session runs the rounds and shows their tables | `references/step3-rounds.md`, *The loop* |
 | 4 | End the search on the record: `autoopt.py end` refuses while anything is in flight, pairs the winner with A0, writes the last round's summary, `ended.json` and `ended.md`, deletes the regenerable files and snapshots the dashboard. | `references/step4-final.md` |
 | 5 | Ship, once the search is over: ask the user how (`ship.py plan`), then apply the change to the original files (plain mode), make a branch in the original repository, or open the GitHub documents they check (the optimization PR, the unit-test PR, the bug report), reviewed together and posted together | `references/step5-ship.md` |
 | 6 | Finish: copy the winner out, write the final report, reclaim the disk once the user agrees | `references/step6-finish.md` |
@@ -106,7 +90,7 @@ advance.
 |---|---|
 | You are the setup subagent | `references/step2-baseline.md` |
 | You are the main session, from step 2 on: setup questions, phases, the user's messages, ending the search, the cost | `references/main-session.md` |
-| You are the orchestrator subagent | your prompt, then `references/step3-rounds.md` |
+| You coordinate the search | `references/step3-rounds.md` |
 | You are a subagent running one iteration | `references/subagent.md` |
 | You are the idea miner | `references/idea-miner.md` |
 | The dashboard: start it, read it, fix it | `references/dashboard.md` |
@@ -181,33 +165,16 @@ with `--after-end` (a notice, a fix, a clean-up), and
 step 5 ships the winner (a hold in `reopen-lock.json`), never the clean-up
 (`references/step4-final.md`).
 
-**One subagent, one iteration.** A subagent implements one idea, measures
-it, writes its README and stops. The orchestrator edits no iteration's code.
+**One idea per iteration.** The main session coordinates every phase and
+dispatches one iteration at a time. A worker implements, measures, and writes
+up its assigned idea. Without delegation, follow that same brief in-session,
+then return to coordination. Between briefs use the on-disk records.
 
-**The main session relays; it does not work the search.** It spawns the setup
-subagent and the first idea miner; the orchestrator
-subagent spawns iteration subagents and later miners and
-runs the rounds in phases the main session starts (`references/step3-rounds.md`,
-*The orchestrator subagent*). The main session reads only `status --brief` and
-the phases' reports, relays questions to the user and shows round summaries.
-It mines no ideas, measures nothing, promotes nothing, reads no code, logs,
-READMEs or outputs, and writes no summary prose: its context is rewritten at
-every wake-up. An iteration whose subagent is
-gone goes to a new one (`references/step3-rounds.md`, *A subagent that goes
-quiet*).
-
-**No call lasts longer than four minutes**, for any agent: the prompt cache
-lives five, and the turn after a longer call writes the whole context to it
-again, at many times the price of reading it. A foreground command takes the Bash tool's `timeout: 240000`; one that may
-pass that starts in the background and is watched with `autoopt.py wait <log>`
-(it returns within 200 s with the new lines), repeated until it prints `wait:
-finished`.
-`end`, `final`, `validate`, `run_iteration.py`, `width` and `prove` take
-`--background` (under a `gpu_command`, `validate` and `width` go through `bg`
-whole, allocator included, since their own `--background` drops the lease); anything else is `autoopt.py bg $WORK <log> '<command>'` in the
-main session and `(<command>; echo "exit $?") > <log> 2>&1 &` in a subagent.
-**A turn never ends on a background command that nothing waits for**: the
-next call is `autoopt.py wait <log>`.
+For long commands use the script's `--background` option or `autoopt.py bg`,
+then call `autoopt.py wait <log> --max <seconds>` in bounded intervals until
+it finishes. Follow the GPU allocator guidance when backgrounding a command
+that holds a lease. Keep following outstanding work while the host supports
+it and resume from disk if the session stops.
 
 **The dashboard publisher MUST start with the first iteration**, asked for or not
 (`references/dashboard.md`), and the user is told how to see it: the notebook,

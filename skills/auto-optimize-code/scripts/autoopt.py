@@ -414,7 +414,11 @@ CHECKS = {'compare': 'check_compare', 'time': 'check_one',
 REQUIRED_PLACEHOLDERS = {'check_compare': ('src', 'reference'),
 	'check_one': ('src',), 'check_profile': ('src',)}
 
-SUBAGENT_MODELS = ('opus', 'sonnet', 'haiku', 'fable')
+def worker_model(value):
+	value = value.strip()
+	if not value:
+		raise ValueError('subagent_model must be nonempty')
+	return value
 
 # Who promotes in tree mode: the runner, on the default keep rule (auto), or
 # the orchestrator, for a keep rule the user wrote in their own words.
@@ -1610,7 +1614,7 @@ def init(args):
 		'skill': {'name': SKILL_NAME, 'version': skill_version(),
 			'commit': skill_commit()},
 		# The model every iteration subagent is spawned with; the miner and
-		# the orchestrator keep the session's.
+		# document writer use the host default.
 		'subagent_model': args.subagent_model,
 		# The runner promotes an iteration that passes the default keep rule
 		# while its parent is still the root (tree mode).
@@ -2834,7 +2838,7 @@ def setup_missing(root, config):
 	return missing
 
 
-LOOP_HANDBACK = 16    # settled iterations an orchestrator subagent sees
+LOOP_HANDBACK = 16    # settled iterations per search phase
 
 
 def settled_count(root):
@@ -2887,7 +2891,7 @@ def refresh_band(root, state):
 
 
 def loop_progress(root, config):
-	"""The open orchestrator-subagent phase: `{phase, started, settled,
+	"""The open search phase: `{phase, started, settled,
 	handback, reached, in_flight}`, or None when none is open."""
 
 	record = load_state(root).get('loop') or {}
@@ -2905,15 +2909,14 @@ def loop_progress(root, config):
 
 
 def loop(args):
-	"""Open a phase of the orchestrator subagent, which runs step 3 for the
-	main session, and print its spawn prompt;
-	`--force` after one died; `--done` closes the open phase."""
+	"""Open a search phase and print its instructions.
+	`--done` closes the open phase."""
 
 	root = resolve(args.root)
 	config = load_config(root)
 
 	if not args.done and not args.stop:
-		require_open(root, 'open a phase of the orchestrator subagent')
+		require_open(root, 'open a search phase')
 
 	with Lock(root):
 		state = load_state(root)
@@ -2921,36 +2924,36 @@ def loop(args):
 
 		if args.stop:
 			if not record.get('open'):
-				fail('no orchestrator-subagent phase is open')
+				fail('no search phase is open')
 			record['stop'] = now()
 			save_state(root, state)
 			print('phase {} asked to stop: its next `brief --next` briefs '
-				'nothing and tells it to hand back, which wakes you'.format(
+				'nothing; close after outstanding work settles'.format(
 					record['phase']))
 			return 0
 
 		if args.done:
 			if not record.get('open'):
-				fail('no orchestrator-subagent phase is open')
+				fail('no search phase is open')
 			record['open'] = False
 			record['finished'] = now()
 			save_state(root, state)
-			print('phase {} closed; report back as your prompt says'.format(
+			print('phase {} closed; show the round summaries'.format(
 				record['phase']))
 			return 0
 
 		if record.get('open') and not args.force:
-			fail('phase {} of the orchestrator subagent is open (since {}): '
-				'one runs at a time. If its subagent died, pass --force'.format(
+			fail('search phase {} is open (since {}): '
+				'continue it with status --resume'.format(
 					record['phase'], record.get('started')))
 
 		step2 = state.get('setup') or {}
 		if step2 and step2.get('status') != 'done':
 			fail('step 2 is still with the setup subagent: start the '
-				'orchestrator subagent once `setup --done` has closed it')
+				'phase once `setup --done` has closed it')
 		if step2 and not (state.get('mining') or {}).get('done'):
 			fail('the idea miner\'s S1 is still running: start the '
-				'orchestrator subagent once it has reported')
+				'phase once mining is done')
 
 		record.update(phase=record.get('phase', 0) + 1, open=True,
 			started=now(), settled_at_start=settled_count(root), stop=None)
@@ -2964,72 +2967,28 @@ def loop(args):
 	autoopt_py = os.path.join(scripts, 'autoopt.py')
 	handback = config.get('loop_handback') or LOOP_HANDBACK
 	step = ('step 3, the rounds (`references/step3-rounds.md`, *The loop*)')
-	lines = ['# The orchestrator subagent\'s prompt: phase {}'.format(phase), '',
-		'- `AO` (the scripts): `{}`'.format(scripts),
-		'- `WORK` (holds `autooptimize/`): `{}`'.format(work),
-		'- Noise band: its reference spread was re-measured when this phase '
-			'opened, from {}\'s runs: {} (before: {}). It holds for the phase.'
-			.format(label(root, state['band']['id']), fmt(now_spread, 4),
-				fmt(was, 4)),
-		'- You run {} for the main session, which talks to the user. You '
-			'cannot ask the user anything.'.format(step),
-		'- Your first call, `status --resume`, says where the search is: act '
-			'on each unfinished iteration it lists (`references/resume.md`, '
-			'*Then act on each unfinished iteration*), then go on with the '
-			'loop. Iterations still in flight from an earlier phase report to '
-			'the main session, not to you; `brief --next` and the watch see '
-			'them settle.',
-		'', '## Hand back', '',
-		'Report back (below) and stop when any of these happens. Whatever the '
-		'reason, first wait for every iteration in flight to report (one '
-		'still in flight when you stop would wake the main session), then '
-		'`python3 {} loop {} --done`:'.format(autoopt_py, work), '',
-		'- `brief --next` says to hand back: this phase has seen {} iterations '
-			'settle. It then briefs nothing more, so wait for the ones in '
-			'flight, which report to you, before stopping; one still in flight '
-			'when you stop would wake the main session.'.format(handback),
-		'- the search reaches *When to stop* (`references/step3-rounds.md`)'
-			+ ('; `floor` is {}: check the root\'s median against it after '
-			'every promotion'.format(fmt(config['floor'])) if config.get(
-			'floor') else ''),
-		'- a decision the skill gives the user that its least-damage default '
-			'does not cover (`references/step3-rounds.md`, *Questions while '
-			'the search runs*): take the default when there is one, and hand '
-			'back only for one there is not',
-		'- a message from the main session that says to stop.',
-		'', '## Messages from the main session', '',
-		'The main session may message you (SendMessage) with a rule or a '
-		'setting the user gave. It has recorded it (`config --set ... '
-		'--reason`, or *Rules added during the search* in `spec.md`): apply it '
-		'from your next brief on, and say so in your report.',
-		'', '## What to report back', '',
-		'Exactly this, in this order:', '',
-		'1. Why you stopped, in one line.',
-		'2. The table `status --brief` prints now.',
-		'3. Each round summary table `brief --next` told you to show the user, '
-			'in the order shown.',
-		'4. The decisions taken while the user was away during this phase '
-			'(`ideas.md`), and any question for the user, each with the '
-			'options and the one you recommend.', '']
-
+	lines = [
+		'# Search phase {}'.format(phase),
+		'',
+		'- Scripts: `{}`'.format(scripts),
+		'- Search: `{}`'.format(work),
+		'- Noise-band reference: {} (spread {}, previously {}).'.format(
+			label(root, state['band']['id']), fmt(now_spread, 4), fmt(was, 4)),
+		'- Reconcile unfinished work with `python3 {} status {} --resume`.'.format(
+			shlex.quote(autoopt_py), shlex.quote(work)),
+		'- Follow the loop in `references/step3-rounds.md` in the main session.',
+		'- After {} settled iterations or a stop condition, settle outstanding '
+		'work, close with `loop --done`, and report the round summaries.'.format(
+			handback),
+		'',
+	]
 	folder = os.path.join(root, 'briefs')
 	os.makedirs(folder, exist_ok=True)
 	path = os.path.join(folder, 'loop-{}.md'.format(phase))
 	with open(path, 'w') as out:
 		out.write('\n'.join(lines))
+	print('\n'.join(lines), end='')
 
-	print(spawn_prompt('You are the orchestrator of an auto-optimize-code search, '
-		'phase {}.'.format(phase), [(path, 'your prompt'),
-			(os.path.join(skill, 'SKILL.md'), 'the rules that hold everywhere'),
-			(os.path.join(skill, 'references', 'step3-rounds.md'),
-				'the loop you run')],
-		'python3 {} status {} --resume'.format(shlex.quote(autoopt_py),
-			shlex.quote(work)), 'Then follow your prompt and the loop.',
-			root=root),
-		end='')
-	sys.stdout.flush()
-	sys.stderr.write(spawn_line('Orchestrator: phase {}'.format(phase), config,
-		model=False))
 	return 0
 
 
@@ -3268,7 +3227,7 @@ def setup(args):
 			save_state(root, state)
 			record_harness(root)
 			print('step 2 is done: the main session starts the idea miner\'s '
-				'S1 (`autoopt.py mine`), then the orchestrator, which briefs the '
+				'S1 (`autoopt.py mine`), then opens a phase and briefs the '
 				'first iteration')
 			taken = [one for one in record.get('answers') or [] if one.get(
 				'by') == 'recommended']
@@ -3328,10 +3287,10 @@ def setup(args):
 		'the protocol.', root=root)
 
 	if args.answer:
-		print('Send this to the setup subagent that asked (SendMessage):\n\n'
+		print('Send this to the setup subagent that asked (worker messaging):\n\n'
 			'The user answered your question ("{}"): "{}". It is recorded in '
-			'spec.md; go on from where you stopped.\n\nIf it is gone, spawn a '
-			'new subagent with this prompt instead:\n'.format(
+			'spec.md; go on from where you stopped.\n\nIf the worker cannot receive '
+			'the answer, use this continuation prompt:\n'.format(
 				last['question'], last['answer']))
 	print(prompt, end='')
 	sys.stdout.flush()
@@ -4392,7 +4351,7 @@ def end_unsettled(root, state):
 	record = state.get('loop') or {}
 
 	if record.get('open'):
-		lines.append('phase {} of the orchestrator subagent is open: close it '
+		lines.append('phase {} of the main session is open: close it '
 			'with `loop --done`'.format(record.get('phase')))
 
 	for identifier, kind, idle in working(root):
@@ -4949,10 +4908,10 @@ def iteration_prompt(root, identifier, exists=False):
 
 
 def spawn_line(description, config, model=True):
-	"""The stderr line beside a spawn prompt: how to make the Agent call."""
+	"""The stderr line beside a spawn prompt: worker dispatch metadata."""
 
-	return 'spawn with the Agent tool: description "{}"{}\n'.format(
-		description, ', model {}'.format(config.get('subagent_model') or 'opus')
+	return 'worker brief: description "{}"{}\n'.format(
+		description, ', model {}'.format(config.get('subagent_model') or 'inherit')
 		if model else ', the session\'s model')
 
 
@@ -5435,18 +5394,18 @@ def brief_next(args):
 	record = load_state(root).get('loop') or {}
 	if record.get('open') and record.get('stop') and not args.replace:
 		print('\nbrief --next: the main session asked phase {} to stop (`loop '
-			'--stop`, {}): nothing more is briefed. Hand back once the '
-			'iterations in flight have reported (your prompt, *Hand back*)'
+			'--stop`, {}): nothing more is briefed. Close the phase once the '
+			'iterations in flight have reported'
 			.format(record['phase'], record['stop']))
 		return 0
 
 	if phase and phase['reached']:
-		print('\nbrief --next: this orchestrator subagent\'s phase {} has seen '
+		print('\nbrief --next: search phase {} has seen '
 			'{} iterations settle, its {}: nothing more is briefed in it. {}'
 			.format(phase['phase'], phase['settled'], phase['handback'],
-				'Nothing is in flight: hand back now (your prompt, *Hand back*)'
-				if not phase['in_flight'] else 'Hand back once the {} in flight '
-				'have reported (your prompt, *Hand back*)'.format(
+				'Nothing is in flight: close the phase now'
+				if not phase['in_flight'] else 'Close the phase once the {} in flight '
+				'have reported'.format(
 					phase['in_flight'])))
 		return 0
 
@@ -5456,7 +5415,7 @@ def brief_next(args):
 		print('\nbrief --next: the budget of {:g} hour(s) (after.budget_hours) '
 			'is spent ({:.2f} h since step 2 began): nothing more is briefed. '
 			'The search stops for `budget` once the iterations in flight '
-			'settle: hand back then (your prompt, *Hand back*)'.format(hours,
+			'settle: close the phase then'.format(hours,
 				spent))
 		return 0
 
@@ -5465,10 +5424,9 @@ def brief_next(args):
 		print('\nbrief --next: the budget of {} iteration(s) '
 			'(after.budget_iterations) is used: nothing more is briefed. {}'
 			.format(iterations['budget'], 'Every one has settled: the search '
-				'stops for `budget`; hand back (your prompt, *Hand back*)'
+				'stops for `budget`; close the phase'
 				if iterations['exhausted'] else 'The search stops for '
-				'`budget` once the ones in flight settle: hand back then '
-				'(your prompt, *Hand back*)'))
+				'`budget` once the ones in flight settle: close the phase then'))
 		return 0
 	if iterations['budget'] and not args.replace:
 		count = min(count, iterations['budget'] - iterations['used'])
@@ -5502,7 +5460,7 @@ def brief_next(args):
 		print('\nbrief --next: no untried idea left that is not already '
 			'briefed; {}'.format('the budget of {} idea-miner stage(s) is '
 			'spent, so the search stops for `budget` once the iterations in '
-			'flight settle: hand back'.format(stages['budget'])
+			'flight settle: close the phase'.format(stages['budget'])
 			if stages['spent'] else 'run `autoopt.py mine` if no miner runs'))
 		return 0
 
@@ -5831,8 +5789,7 @@ def brief(args):
 	write_json(os.path.join(folder, '{}.json'.format(identifier)), creation)
 
 	print(iteration_prompt(root, identifier), end='')
-	# Not part of the prompt: the orchestrator's instruction for the Agent
-	# call that carries it.
+	# Dispatch metadata belongs on stderr, outside the worker prompt.
 	sys.stdout.flush()
 	sys.stderr.write(spawn_line('{}: {}'.format(me, args.title), config))
 
@@ -6541,9 +6498,10 @@ def config_change(args):
 				fail('promote is one of {}; got {!r}'.format(
 					', '.join(PROMOTE_MODES), value))
 
-			if key == 'subagent_model' and value not in SUBAGENT_MODELS:
-				fail('subagent_model is one of {}; got {!r}'.format(
-					', '.join(SUBAGENT_MODELS), value))
+			if key == 'subagent_model':
+				if not value.strip():
+					fail('subagent_model must be nonempty')
+				value = value.strip()
 
 			if key.startswith('checks.') and field in CHECKS:
 				check_placeholders(key, value, CHECKS[field])
@@ -6771,6 +6729,11 @@ def resume_lines(root, config, state):
 		verdicts.append('  {} ({}): {}'.format(name, meta.get('title') or '',
 			verdict))
 
+	for identifier in sorted(pending_briefs(root)):
+		verdicts.append('  {}: brief written, worktree absent. If no worker '
+			'owns it, continue with `autoopt.py brief <work> --prompt {}`'
+			.format(label(root, identifier), identifier))
+
 	lines += ['', '## Unfinished iterations', '']
 	lines += verdicts or ['  none']
 
@@ -6779,7 +6742,7 @@ def resume_lines(root, config, state):
 	plan.append('GPU: {}'.format('{} per iteration'.format(config.get(
 		'gpus_per_agent', 1)) if config.get('gpu', True) else 'none'))
 	plan.append('subagent model {}'.format(config.get('subagent_model')
-		or 'opus'))
+		or 'inherit'))
 	checks = sorted(key for key, value in (config.get('checks') or {}).items()
 		if value)
 	if checks:
@@ -7241,13 +7204,13 @@ def status(args):
 		'; budget: {} iteration(s), {} used'.format(iterations['budget'],
 			iterations['used']) if iterations['budget'] else ''))
 
-	print('subagent model: {}'.format(config.get('subagent_model') or 'opus'))
+	print('subagent model: {}'.format(config.get('subagent_model') or 'inherit'))
 
 	step2 = state.get('setup') or {}
 	if step2.get('status') == 'waiting':
 		print('setup (step 2): waiting for the user: {}. Ask them in one '
 			'call, then `autoopt.py setup <work> --answer "<their words>"` and '
-			'send the message it prints to the setup subagent (SendMessage); '
+			'send the message it prints to the setup subagent (worker messaging); '
 			'if it is gone, spawn the prompt printed after it'.format(
 			step2.get('question')))
 	elif step2.get('status') == 'open':
@@ -7301,7 +7264,7 @@ def status(args):
 				else '') for i, kind, idle in busy))
 		if any(idle is not None and idle > STALLED_AFTER for _, _, idle in busy):
 			print('  a STALLED subagent has written nothing for over {} min: '
-				'hand its iteration to a new subagent rather than waiting '
+				'check worker and runner status before taking over '
 				'(references/step3-rounds.md, *A subagent that goes quiet*)'
 				.format(STALLED_AFTER // 60))
 
@@ -7309,9 +7272,9 @@ def status(args):
 
 	phase = loop_progress(root, config)
 	if phase:
-		print('orchestrator subagent: phase {}, since {}; {} of {} iterations '
+		print('main session: phase {}, since {}; {} of {} iterations '
 			'settled in it{}'.format(phase['phase'], phase['started'],
-				phase['settled'], phase['handback'], '; it hands back once the '
+				phase['settled'], phase['handback'], '; close the phase once the '
 				'{} in flight have reported'.format(phase['in_flight'])
 				if phase['reached'] else ''))
 
@@ -12174,8 +12137,8 @@ def build_parser():
 	one.add_argument('--no-staged', action='store_true',
 		help=argparse.SUPPRESS)
 	one.add_argument('--seed-base', type=int, default=0)
-	one.add_argument('--subagent-model', choices=SUBAGENT_MODELS,
-		default='opus', help='the model iteration subagents are spawned '
+	one.add_argument('--subagent-model', type=worker_model,
+		default='inherit', help='the model iteration subagents are spawned '
 		'with (default: %(default)s)')
 	one.add_argument('--promote', choices=PROMOTE_MODES, default='auto',
 		help='tree mode: auto, the runner promotes an iteration that passes '
@@ -12524,17 +12487,15 @@ def build_parser():
 		help='how long to sample (default %(default)s)')
 	busier.set_defaults(func=busy)
 
-	looper = subparsers.add_parser('loop', help='open a phase of the '
-		'orchestrator subagent, which runs the rounds for the main session, '
-		'and print its prompt; --done closes it')
+	looper = subparsers.add_parser('loop', help='open a search phase; --done closes it')
 	looper.add_argument('root')
 	looper.add_argument('--force', action='store_true', help='open the next '
-		'phase although one is open (its subagent died)')
+		'phase although one is open')
 	looper.add_argument('--done', action='store_true', help='close the open '
-		'phase, before its subagent reports')
+		'phase after outstanding work settles')
 	looper.add_argument('--stop', action='store_true', help='ask the open '
 		'phase to stop: its next `brief --next` briefs nothing and tells it '
-		'to hand back (for a session with no SendMessage)')
+		'to close after outstanding work settles')
 	looper.set_defaults(func=loop)
 
 	profiler = subparsers.add_parser('profile', help='run checks.profile on '

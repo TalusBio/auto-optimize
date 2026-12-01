@@ -344,3 +344,30 @@ def test_the_module_runs_as_a_command():
 
 	assert done.returncode == 0, done.stderr
 	assert done.stdout.strip() == 'auto-optimize ' + __version__
+
+
+def test_codex_install_discovery_and_uninstall(home, monkeypatch, capsys):
+	legacy = home / 'codex-home'
+	monkeypatch.setenv('CODEX_HOME', str(legacy))
+	user = home / 'home' / '.agents' / 'skills'
+	project = home / 'project' / '.agents' / 'skills'
+	name = 'auto-optimize-code'
+
+	assert cli.main(['install']) == 0
+	assert cli.main(['install', '--host', 'codex']) == 0
+	assert (user / name / 'SKILL.md').is_file()
+	assert cli.main(['install', '--host', 'codex', '--project', '--symlink']) == 0
+	assert (project / name).is_symlink()
+	assert cli.main(['install', '--host', 'codex', '-d', str(legacy / 'skills')]) == 0
+	assert cli.main(['path', '--host', 'codex']) == 0
+	assert capsys.readouterr().out.splitlines()[-1] == str(project / name)
+	assert cli.main(['list', '--host', 'codex']) == 0
+	listing = capsys.readouterr().out
+	assert 'installed more than once for codex' in listing
+	assert str(legacy / 'skills' / name) in listing
+	assert str(home / 'config' / 'skills') not in listing
+	assert cli.main(['uninstall', '--host', 'codex', '--project']) == 0
+	assert cli.main(['uninstall', '--host', 'codex']) == 0
+	assert cli.main(['path', '--host', 'codex']) == 0
+	assert capsys.readouterr().out.splitlines()[-1] == str(legacy / 'skills' / name)
+	assert (home / 'config' / 'skills' / name / 'SKILL.md').is_file()

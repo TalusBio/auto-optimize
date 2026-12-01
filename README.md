@@ -50,9 +50,9 @@ also comprehensive documentation of a non-trivial tool.
 
 ## Requirements
 
-- Claude Code. The skill spawns subagents and asks you questions, so it needs
-  Claude Code's Agent and AskUserQuestion tools; the orchestrator, itself a
-  subagent, spawns the iteration subagents.
+- Claude Code or Codex CLI. The main session coordinates the search and can
+  delegate individual briefs where supported. Other Agent Skills hosts can
+  run the same workflow with interactive chat and shell access.
 - Linux, Python 3.9 or later as `python3`, git and tar. The skill's scripts use
   only the standard library.
 - For the dashboard in a notebook: JupyterLab, IPython and plotly; psutil for
@@ -65,7 +65,7 @@ also comprehensive documentation of a non-trivial tool.
 ## Install
 
 The skill is one folder, `skills/auto-optimize-code/`. Each method below puts
-that folder where Claude Code looks for skills; use one of them.
+that folder where your coding agent looks for skills; use one of them.
 
 **As a Claude Code plugin.** In Claude Code:
 
@@ -85,6 +85,8 @@ auto-optimize@auto-optimize`.
 ```bash
 uvx auto-optimize install              # into ~/.claude/skills/, for every project
 uvx auto-optimize install --project    # into ./.claude/skills/, for this project only
+uvx auto-optimize install --host codex           # into ~/.agents/skills/
+uvx auto-optimize install --host codex --project # into ./.agents/skills/
 ```
 
 or `pipx run auto-optimize install`, or `pip install auto-optimize` and then
@@ -96,12 +98,15 @@ copy it made itself; `--force` replaces anything else at that path.
 |---|---|
 | `auto-optimize install [--project [DIR] \| -d DIR] [--symlink] [-f]` | copy (or link) the skill into a skills folder |
 | `auto-optimize uninstall [--project [DIR] \| -d DIR] [-f]` | remove a copy the installer made |
-| `auto-optimize list` | every copy Claude Code would load from here: user, project and plugin, and a clone of this repository from before 1.0.0, which competes with the skill |
+| `auto-optimize list` | local installations for the selected host |
 | `auto-optimize path` | the installed skill's folder |
 | `auto-optimize doctor` | check Linux, `python3`, git, tar, the dashboard's modules and the installed copies |
 
 When `CLAUDE_CONFIG_DIR` is set, the installer uses its `skills/` folder in
-place of `~/.claude/skills/`.
+place of `~/.claude/skills/`. Add `--host codex` to any installer command
+to select Codex. Codex discovery also checks the legacy `$CODEX_HOME/skills`
+directory (normally `~/.codex/skills/`). Use `uninstall -d <directory>` for
+installer-owned copies in a custom or legacy location.
 
 **From a clone, linked.** Edits in the clone and `git pull` reach Claude Code
 at once:
@@ -115,8 +120,8 @@ uv run auto-optimize install --symlink      # or: ln -s "$PWD/skills/auto-optimi
 **By hand.** Copy `skills/auto-optimize-code/` into any skills folder. It is
 self-contained and carries its own `LICENSE`.
 
-Install it one way only: Claude Code loads every copy it finds, and two copies
-of one skill compete for the same requests. `auto-optimize list` shows them.
+Install one copy per host. Use `auto-optimize list --host codex` or
+`auto-optimize list --host claude` to check for duplicates.
 
 ## A first search
 
@@ -141,6 +146,11 @@ python3 -m pip install numpy      # the example's dependency; add numba if the s
 python3 onehot.py                 # prints a small encoding: the code runs
 claude
 ```
+
+Launch `codex` instead to use Codex. Invoke the skill with
+`$auto-optimize-code` in Codex or `/auto-optimize-code` in Claude Code.
+Choose a search directory writable under the host’s sandbox. From the
+Codex CLI, `--add-dir` can grant access to a specific search directory.
 
 Then ask:
 
@@ -174,12 +184,11 @@ code per iteration. Then, without you:
 
 The walkthrough below is a search on `examples/one-hot/`.
 
-**What it costs.** Every iteration is a subagent session, and so are the
-setup subagent, each idea-miner stage and each orchestrator phase, so a
-search of a few dozen iterations
-runs that many agent sessions. `autoopt.py tokens <work>` adds up what a
-search's agents spent, from Claude Code's transcripts; the walkthrough's
-numbers are at its end. Its 15 iterations took about two hours, so for a
+**What it costs.** With delegation enabled, setup, each idea-mining stage,
+and each iteration can use a worker session. A search of a few dozen
+iterations can therefore use dozens of sessions. `autoopt.py tokens <work>`
+reports usage for delegated searches from Claude Code transcripts. The
+walkthrough includes an example. Its 15 iterations took about two hours, so for a
 first try give the interview a smaller budget, such as 4 or 5 iterations, and
 a smaller model for the iteration subagents, as the [shorter
 examples](#more-examples) do.
@@ -237,7 +246,7 @@ on the machine (the answer was yes). The baseline, A0: a median of 1.507 s
 over 5 runs.
 
 **The search.** An idea miner read A0's profile, which put the whole call in
-`one_hot_encode`, and wrote seven ideas. An orchestrator subagent handed them
+`one_hot_encode`, and wrote seven ideas. In this historical run, an orchestrator subagent handed them
 to iteration subagents one at a time. The first, A1, replaced the loops with
 a numba kernel and took the call from 1.507 s to 3.5 ms. A change of more
 than tenfold stops the orchestrator: one 3.5 ms call is noisy (A1's runs
@@ -399,7 +408,7 @@ field.
 
 ## Reading the results
 
-Ask Claude ("what did the search find?", "what did A7 try?"); the skill
+Ask your coding agent ("what did the search find?", "what did A7 try?"); the skill
 answers from read-only commands. Or run them yourself:
 
 ```bash
@@ -487,12 +496,12 @@ remove `<work>`.
 
 | Situation | Do |
 |---|---|
-| Claude Code closed during a search | open it again and ask it to resume the search in `<work>`; everything the next session needs is on disk |
+| The agent session closed during a search | open it again and ask it to resume the search in `<work>`; everything the next session needs is on disk |
 | You want the search to stop | say so; it lets the iteration in flight settle, then ends the search and times the winner against A0 |
 | You want an ended search to go on | ask to reopen it (`autoopt.py end <work> --reopen`) |
 | No JupyterLab | `python3 $AO/autoopt.py status <work>` in a terminal, or `python3 $AO/dashboard/autoopt_monitor.py <work>/autooptimize --export dashboard.html` for a static page |
 | macOS or Windows | not supported: the scripts use Linux's `flock`, `/proc` and `/sys` |
-| An error or a refusal | ask Claude: `references/symptoms.md` maps the skill's messages to their fixes |
+| An error or a refusal | ask your coding agent using `references/symptoms.md`, which maps the skill's messages to their fixes |
 | A bug | open an issue with the output of `auto-optimize doctor` and `autoopt.py status <work> --brief`, and the message |
 
 

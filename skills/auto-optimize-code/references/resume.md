@@ -37,20 +37,13 @@ then act on what it names:
   continues from the notes (`references/step0-interview.md`, *Handing off
   step 2*). Step 3 starts once `status` stops printing `first iteration:
   waiting for …`;
-- **a phase still open**: its orchestrator subagent died with the old
-  session. `loop $WORK --force` replaces it; the new phase acts on the
-  unfinished iterations (below).
+- **a phase still open**: reconcile the pending work and continue the phase
+  as recorded. When moving from an older session, confirm its coordinator
+  has stopped before taking over.
 
-Tell the user what changed since they last looked and the plan before the
-next phase starts; the search may have reached *When to stop*
-(`references/step3-rounds.md`). Then go on with `references/main-session.md`.
-
-## The orchestrator subagent
-
-Your first call, `python3 $AO/autoopt.py status $WORK --resume`, says where the
-search got to. `spec.md` holds what `config.json` has no field for: the keep
-rule, the rules added during the search, what is off limits.
-`autooptimize/briefs/<id>.md` holds what each subagent was told.
+Run `python3 $AO/autoopt.py status $WORK --resume` before dispatching.
+`spec.md` holds the keep rule and user decisions. The generated briefs under
+`autooptimize/briefs/` hold the instructions for each iteration.
 
 ## Then act on each unfinished iteration
 
@@ -59,6 +52,7 @@ rule, the rules added during the search, what is off limits.
 | Verdict | Do |
 |---|---|
 | its runner is alive | leave it: resuming it runs the same seeds twice |
+| brief written, worktree absent | if no worker still owns it, dispatch `brief --prompt <id>` for the same ID |
 | its subagent wrote recently | it may still be working (a resume after a compaction keeps its subagent): look again before handing it on |
 | an empty fork, never edited | set it aside with the two commands it names; its branch `autoopt/<id>` stays and keeps the id taken, and `new` without `--id` skips it |
 | edited, not measured; measured, no README; partial | hand it to a new subagent with the prompt `autoopt.py brief $WORK --prompt <id>` prints, which carries the line for where the last one stopped. Seeds already measured on its current commit are not run again |

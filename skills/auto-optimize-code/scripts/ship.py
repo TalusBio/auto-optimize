@@ -617,7 +617,7 @@ def plan(args):
 		return 0
 
 	print('\n'.join(offered['facts']))
-	print('\nAsk the user (AskUserQuestion), "How do you want to ship?":')
+	print('\nAsk the user, "How do you want to ship?":')
 
 	for number, (choice, text, description) in enumerate(offered['routes'],
 			1):

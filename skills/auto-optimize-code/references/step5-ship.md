@@ -15,7 +15,7 @@ prints what this search can ship (plain or repository mode, the GitHub
 repository and whether `gh` can push there, whether step 1 wrote a unit-test
 suite, the bugs step 1 recorded) and the questions to ask (`--json` prints
 the same for a program). Ask them in one
-AskUserQuestion call: how to ship, then, for a repository search, the
+question call: how to ship, then, for a repository search, the
 documents and the branch names, whose answers apply only to the route that
 uses them:
 
@@ -132,7 +132,7 @@ python3 $AO/ship.py render $WORK [--only DOCUMENT]   # render again without the 
 Show the user every body (`ship/<folder>/body.md`) and preview
 (`ship/rehearsal/<document>.txt`) together: titles, the repository and
 branch each opens on, the commits. A change they ask for goes to the
-document writer (SendMessage while it lives); rehearse again and show the new
+document writer using host messaging while it lives; rehearse again and show the new
 batch, saying what changed. Only once they ask for posting:
 
 ```bash

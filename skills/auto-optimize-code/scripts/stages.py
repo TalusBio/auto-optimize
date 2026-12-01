@@ -298,9 +298,9 @@ def render_text(work, rows):
 NEXT = {
 	'interview': 'finish the interview: fill in spec.md (references/'
 		'step0-interview.md)',
-	'setup': 'python3 {ao}/autoopt.py setup {w}; spawn the setup subagent, '
+	'setup': 'python3 {ao}/autoopt.py setup {w}; dispatch the setup worker, '
 		'and the idea miner once it reports',
-	'search': 'python3 {ao}/autoopt.py loop {w}; spawn the orchestrator',
+	'search': 'python3 {ao}/autoopt.py loop {w}; coordinate the search in the main session',
 	'final': 'python3 {ao}/autoopt.py end {w} --background; autoopt.py wait '
 		'<log>',
 	'ship': 'references/step5-ship.md: python3 {ao}/ship.py plan {w}, then '
@@ -457,15 +457,15 @@ def search_action(work, root, state, config, after, rows):
 	setup = state.get('setup') or {}
 
 	if not setup:
-		return 'agent', ('python3 {0} setup {1}; spawn the setup subagent '
+		return 'agent', ('python3 {0} setup {1}; dispatch the setup worker '
 			'from that prompt. The idea miner starts after setup, when A0\'s '
 			'profile exists'.format(ao, work))
 
 	if setup.get('status') == 'waiting':
 		return 'stop', ('the setup subagent asked the user: {}. Ask them in '
 			'one call, then python3 {} setup {} --answer "<their words>" and '
-			'send the message it prints to the setup subagent (SendMessage); '
-			'if it is gone, spawn the prompt printed after the message'.format(
+			'send the message it prints to the setup subagent using worker messaging; '
+			'if it is gone, resume from the continuation prompt'.format(
 			setup.get('question'), ao, work))
 
 	if setup.get('status') != 'done':
@@ -477,7 +477,7 @@ def search_action(work, root, state, config, after, rows):
 
 	if not mining.get('done'):
 		if not mining.get('stage'):
-			return 'agent', ('python3 {0} mine {1}; spawn the idea miner for '
+			return 'agent', ('python3 {0} mine {1}; dispatch the idea miner for '
 				'S1 from its prompt (A0\'s profile is written now)'
 				.format(ao, work))
 
@@ -498,15 +498,15 @@ def search_action(work, root, state, config, after, rows):
 			'run `end` again'.format(failed))
 
 	if (state.get('loop') or {}).get('open'):
-		return 'agent', ('the orchestrator phase {} is open: wait for its '
-			'report (it closes the phase itself) and show the round tables. '
-			'If it died without one: python3 {} loop {} --force'.format((
-			state['loop'] or {}).get('phase', '?'), ao, work))
+		return 'agent', ('continue open search phase {} in the main session: '
+			'python3 {} status {} --resume; reconcile in-flight work, then '
+			'follow references/step3-rounds.md'.format(
+				state['loop'].get('phase', '?'), ao, work))
 
 	word = stop_word(root, config, state, after)
 
 	if word is None:
-		return 'agent', ('python3 {} loop {}; spawn the orchestrator from '
+		return 'agent', ('python3 {} loop {}; coordinate the search from '
 			'its prompt'.format(ao, work))
 
 	if after['stop'] == 'auto' and word != 'floor':

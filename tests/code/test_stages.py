@@ -90,12 +90,12 @@ def handoffs(suite):
 		'mining': {'done': True}}
 	name, kind, text = step(done)
 	suite.check('ready: start the orchestrator', kind == 'agent' and
-		' loop ' in text and 'spawn the orchestrator' in text, text)
+		' loop ' in text and 'coordinate the search' in text, text)
 
 	name, kind, text = step(dict(done, loop={'open': True, 'phase': 2}))
-	suite.check('an open phase waits for its report: the orchestrator closes '
-		'it, and --force is for one that died', kind == 'agent' and
-		'closes the phase itself' in text and '--force' in text, text)
+	suite.check('the main session resumes the existing phase', kind == 'agent'
+		and 'continue open search phase 2' in text
+		and 'status' in text and '--resume' in text, text)
 
 	name, kind, text = step(done, {'budget_hours': 0.001})
 	suite.check('a spent budget asks when after.stop is ask',

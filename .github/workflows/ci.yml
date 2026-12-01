@@ -100,6 +100,18 @@ jobs:
             exit 1
           fi
 
+          "$tool" install --host codex
+          test -f "$HOME/.agents/skills/auto-optimize-code/SKILL.md"
+          "$tool" install --host codex --project
+          test "$("$tool" path --host codex)" = "$(pwd -P)/.agents/skills/auto-optimize-code"
+          "$tool" list --host codex
+          "$tool" doctor --host codex
+          "$tool" uninstall --host codex --project
+          "$tool" uninstall --host codex
+          if "$tool" path --host codex; then
+            exit 1
+          fi
+
   dashboard:
     if: github.event_name == 'workflow_dispatch' && inputs.dashboard
     runs-on: ubuntu-latest

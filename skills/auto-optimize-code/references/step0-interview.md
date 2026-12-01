@@ -1,7 +1,7 @@
 # Step 0 — the interview
 
 Everything here is expensive to change later: a gate written down wrong
-invalidates every iteration measured under it. Ask with `AskUserQuestion`; do
+invalidates every iteration measured under it. Ask with the host’s question mechanism; do
 not infer an answer the user has not given. A default the user accepted is
 written "(default, accepted by the user)"; a default nobody was asked about is
 written "(default, not asked: <why>)", and the user sees it in the read-back.
@@ -16,7 +16,7 @@ written "(default, not asked: <why>)", and the user sees it in the read-back.
 ## The questions
 
 The questions come in six groups, asked in this order. A group is as many
-`AskUserQuestion` calls as it needs, at most four questions each, in table
+structured question calls as it needs, within the host’s question limit, in table
 order; a question that depends on another's answer goes in a later call than
 the one that asks it, and a question that does not apply (a GPU question in a
 search with no GPU, a repository question in plain mode) is skipped. Put the
@@ -58,10 +58,10 @@ subagent prices it at step 2 and brings back any that is large
 | 4 | Plain mode: is there a test suite to run on every iteration? | its command, with thread pools pinned; none | none | `init --tests` |
 | 4 | Are there bugs you already know of in this code? Do the inputs or model weights carry license terms that restrict their use? | none (Recommended); the bugs, in the user's words; the terms, or where they are | none | `$WORK/interview/known-bugs/`; `$WORK/interview/TERMS.md` |
 | 5, running it | Setup's own questions (a busy machine, a tolerance, a faster documented flag): ask each, or take the recommended answer and report it? | ask (Recommended); take the recommended answers | ask | `config --set after.setup_questions=recommended` |
-| 5 | Which model runs the iteration subagents and the setup subagent? (The idea miner and the orchestrator run on this session's model.) | opus (Recommended); sonnet; haiku; fable | opus | `config.json` `subagent_model` (`init --subagent-model`) |
+| 5 | Which model runs setup and iterations? | inherit (Recommended); a model identifier supported by this host | inherit | `subagent_model` |
 | 5 | How will you watch the search? | the notebook, where JupyterLab runs on this machine (Recommended); a static HTML page; the terminal only | the notebook where JupyterLab is found, else the terminal | which line of the first table of `references/dashboard.md` the user is told; the publisher starts either way |
 | 5 | How much may the search spend? | no limit: the stop criteria decide (Recommended); a number of iterations (A0 and same-code controls do not count); a number of idea-miner stages (each stage is one batch of ideas the miner writes from the root's profile; the search stops once every idea from them is tried or dropped); wall-clock hours | no limit | iterations: `after.budget_iterations`; stages: `after.budget_stages`; hours: `after.budget_hours`. Each is the `budget` reason to stop |
-| 5 | Will you be away while it runs? | answering when asked (Recommended); away: unanswered questions continue on the answer that does the least damage | answering | Goal and scope; when away, offer Claude Code's `askUserQuestionTimeout` setting (`references/step3-rounds.md`, *Questions while the search runs*) |
+| 5 | Will you be away while it runs? | answering when asked (Recommended); away: unanswered questions continue on the answer that does the least damage | answering | Goal and scope; record which reversible defaults may be used while the user is away (`references/step3-rounds.md`, *Questions while the search runs*) |
 | 6, after the search | End the search on the stop criteria, or ask you? Reclaim the disk at the end? | `stop`: `ask` (Recommended) or `auto`; `disk`: `ask` (Recommended), `keep` or `prune`; `pair_cap_hours`: 4 (Recommended), the most the paired timing at `end` may take | `ask`, `ask`, 4 | `config.json` `after` (`init --after JSON`, `config --set after.X=V`) |
 | 6 (repository mode) | The oldest toolchain the repository supports? May the new unit tests edit the repository's test driver? The trailer line every commit message ends with? | `oldest_toolchain_command`: a command that builds and tests a tree, `{src}`, with the oldest compiler or library the repository supports, or null when there is none (`references/promotion.md`, *The preflight*); `tests_driver_edit` `yes`, `no` or `ask`; `commit_trailer` from the main session's instructions, verbatim | null; `ask`; no trailer | the same `after` block |
 
@@ -278,9 +278,8 @@ the interview is not written down`):
 python3 $AO/autoopt.py setup $WORK   # opens step 2; prints the setup subagent's prompt (briefs/setup.md)
 ```
 
-Spawn it with the printed prompt unedited, with the description and model
-its stderr line names, then end your turn: its report wakes you, a setup
-question included, so start no timer, watch or polling loop. With a new
+Dispatch the generated brief using `references/hosts.md`. Follow its
+setup questions and completion using `references/main-session.md`. With a new
 unit-test suite, `init` comes at the end of step 1, and it starts then.
 
 `setup` alone refuses while step 2 is open (`step 2 is already with a setup
@@ -295,4 +294,4 @@ whichever is not done.
 
 From here on, `references/main-session.md` lists what the main session does
 at each event: a setup question, the setup subagent's report, the idea miner
-and the orchestrator subagent.
+and the search phase.

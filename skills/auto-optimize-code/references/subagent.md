@@ -47,7 +47,7 @@ search.
 foreground or the background:
 
 ```bash
-python3 $AO/run_iteration.py $DIR    # foreground, timeout: 240000
+python3 $AO/run_iteration.py $DIR    # for a short foreground run
 
 python3 $AO/run_iteration.py $DIR --background   # writes probe/runner.log
 python3 $AO/autoopt.py wait $DIR/probe/runner.log                  # repeat until `wait: finished`

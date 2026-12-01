@@ -53,7 +53,7 @@ autooptimize/
   knowledge.md           what subagents established, one tagged entry each (references/shared-knowledge.md)
   test-artifacts.txt     files the unit-test runs created in a worktree, one per line: removed after each run, never committed or promoted (references/repo-mode.md, *The unit-test gate*)
   tools/                 helpers and checkers later iterations reuse, each listed in its README.md; not the harness
-  briefs/<id>.md         the prompt each subagent was given (autoopt.py brief), with <id>.json, what `new --brief` reads; miner-<n>.md, each miner's (autoopt.py mine); setup.md, the setup subagent's (autoopt.py setup); loop-<n>.md, each orchestrator subagent phase's (autoopt.py loop)
+  briefs/<id>.md         the prompt each subagent was given (autoopt.py brief), with <id>.json, what `new --brief` reads; miner-<n>.md, each miner's (autoopt.py mine); setup.md, the setup subagent's (autoopt.py setup); loop-<n>.md, each main session phase's (autoopt.py loop)
   state.json             the root, the round and its history, the noise band's reference, the loop's, the miner's and setup's state
   watch.json             the running watch's pid (autoopt.py watch)
   reference/             the baseline's outputs the gates compare against; inputs parsed once
@@ -214,9 +214,9 @@ Written by `autoopt.py init`, changed mid-search by `autoopt.py config`.
 | `workers` | the worker, rank or thread count the task names, or null. Each run's process tree is sampled every 0.1 s for threads the kernel shows running; `result.json` `workers` holds the most seen at once, and `setup --done` refuses while A0's is lower |
 | `gpu_command` | the machine's GPU allocator as the words before a command, which it runs with `CUDA_VISIBLE_DEVICES` set and releases at exit (`srun --gres=gpu:1`). `run_iteration.py`, `check_seeding.py`, `prove`, `end` and `final` start under it when they hold no lease (`references/step2-baseline.md`, *GPU leases*) |
 | `promote` | `auto` (`init`'s default) or `orchestrator`: with `auto` each iteration's runner promotes it when it passes the default keep rule while its parent is still the root, then runs the closed round's approved validation; `orchestrator` for a keep rule in the user's words (`init --promote`, `config --set`). |
-| `subagent_model` | `opus` (default), `sonnet`, `haiku` or `fable`: the model every iteration subagent and the setup subagent are spawned with (`init --subagent-model`, `config --set`); `brief` and `setup` name it on stderr. The idea miner and the orchestrator run on the session's model |
+| `subagent_model` | `inherit` (default) or a host-native model identifier for setup and iteration workers (`init --subagent-model`, `config --set`). |
 | `checks` | optional. `compare` (a command with `{src}` and `{reference}`), `time`, `first_call`, `build`, `profile` (each with `{src}`; `profile` also `{out}`), `threads` (an int), set by `config --set checks.<key>=…` (`references/step2-baseline.md`, *Write the checks*). With `compare` set, the runner checks every iteration whose runs pass their gates, and `promote` needs a pass |
-| `loop_handback` | settled iterations one orchestrator phase sees before it hands back (default 16; `config --set`) |
+| `loop_handback` | settled iterations in a phase before it closes (default 16; `config --set`) |
 | `allow_build_changes` | `yes` lets an iteration change build files, a binary or library, a vendored tree or an assembly file (`references/subagent.md`, *Portability*); set by `config --set` |
 | `tests` | optional. `{"command", "timeout_seconds", "path"}`, set by `init --tests` and `--tests-path` (default `tests`). `{src}`, `{iteration}`, `{out}`, `{cache}`, `{selected}` substituted (`references/repo-mode.md`, *The unit-test gate*) |
 | `repo` | repository mode only, written by `init --repo`: `path`, `branch` and `commit` of the original at the copy, `remote` and `remote_url` (as configured, before any `insteadOf` rewrite), `dirty_at_copy`. With a step-1 suite these describe the suite's clone; `tests/branch.json` (written by `tests-branch`) holds the original's `path`, `branch`, `commit` and `remote_url` |

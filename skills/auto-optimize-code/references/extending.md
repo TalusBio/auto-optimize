@@ -27,7 +27,7 @@ them. When it refuses a key, it lists every key it accepts.
 | The machine's GPU allocator | `gpu_command`, the words before a command that set `CUDA_VISIBLE_DEVICES` | `references/step2-baseline.md`, *GPU leases* |
 | When another process counts as busy | `busy_percent` (default 110, percent of one core) | `references/step2-baseline.md`, *Check the machine is quiet* |
 | A check on inputs the search never measures | `external_validation`, run only after the user approves | `references/external-validation.md` |
-| How long an orchestrator phase runs before it hands back | `loop_handback` (settled iterations, default 16) | `references/step3-rounds.md`, *The orchestrator subagent* |
+| How long an orchestrator phase runs before it hands back | `loop_handback` (settled iterations, default 16) | `references/step3-rounds.md`, *The loop* |
 | The model the iteration and setup subagents run on | `subagent_model` | `references/step0-interview.md`, *The questions* |
 | Build files, binaries or vendored code as fair game | `allow_build_changes` | `references/subagent.md`, *Portability* |
 | When to stop, the budget, the disk, the paired timing's cap, the commit trailer | `after.stop`, `after.budget_iterations`, `after.budget_hours`, `after.budget_stages`, `after.disk`, `after.pair_cap_hours`, `after.commit_trailer`, … | `references/step0-interview.md`, *The questions* |

@@ -20,7 +20,7 @@ python3 $AO/autoopt.py wait $WORK/autooptimize/end.log   # again, until it print
   no `README.md` yet) or briefed and not started. Let it settle; no new idea
   starts. A brief that will never be spawned is withdrawn by deleting the
   `briefs/<id>.md` the refusal names;
-- a phase of the orchestrator subagent is open (the orchestrator closes it
+- a phase of the main session is open (the main session closes it
   when told to stop; `loop --done` after one that died);
 - the search already ended (`end --reopen`);
 - `--id 0` while a change was kept: A0 is never chosen over one.

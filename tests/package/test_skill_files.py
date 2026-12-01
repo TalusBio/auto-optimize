@@ -64,9 +64,8 @@ def test_frontmatter_names_the_folder_and_describes_it(folder):
 
 	assert fields.get('name') == os.path.basename(folder)
 	assert fields.get('description')
-	# Claude Code truncates a longer description in its skill listing, and
-	# shows < and > as entities.
-	assert len(fields['description']) <= 1536
+	# Agent Skills bounds the description; Claude Code escapes angle brackets.
+	assert len(fields['description']) <= 1024
 	assert '<' not in fields['description'] and '>' not in fields['description']
 
 

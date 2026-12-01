@@ -30,7 +30,7 @@ python3 $AO/autoopt.py price <work>                       # after A0: what the l
 python3 $AO/autoopt.py harness <work> [--accept --reason '…']
 python3 $AO/autoopt.py mine <work> [--done] [--force] [--without-profile]
 python3 $AO/autoopt.py drop <work> --idea-line N|TEXT --reason '…'
-python3 $AO/autoopt.py loop <work> [--force | --done | --stop]   # --stop: the open phase's next `brief --next` briefs nothing and says to hand back
+python3 $AO/autoopt.py loop <work> [--force | --done | --stop]   # --stop: the open phase's next `brief --next` briefs nothing and tells the main session to close the phase
 python3 $AO/autoopt.py brief <work> --new-id A3 --title '…' --category CACHING --idea '…'|@file --tried none|'…'|@file --gpus '…'
                               [--idea-line N|TEXT] [--parent A0] [--topic T] [--predict D --predict-basis '…'] [--sections tags]
                               [--checks '…'] [--note '…' …] [--validate] [--control] [--after-end] [--replace]
