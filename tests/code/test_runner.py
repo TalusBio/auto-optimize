@@ -4136,8 +4136,9 @@ def perf_hooks(suite, base):
 		{'cores': 256, 'idle_pct': 82.4, 'free': 210}),
 		'256 cores, 82% idle, ~210 free')
 	real = autoopt.cpu_idle(0.05)
-	suite.check('on this machine, from native CPU counters', real['cores'] == cores
-		and 0 <= real['idle_pct'] <= 100 and 0 <= real['free'] <= cores, real)
+	suite.check('on this machine, from native CPU counters', real is not None
+		and real['cores'] == cores and 0 <= real['idle_pct'] <= 100
+		and 0 <= real['free'] <= cores, real)
 
 	search = make_search(os.path.join(base, 'hooks'), staged=False, runs=3,
 		promote='auto')

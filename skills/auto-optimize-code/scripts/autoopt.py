@@ -11841,12 +11841,15 @@ class CpuSampler:
 		self.lock = threading.Lock()
 		self.last, self.at = cpu_times(), time.monotonic()
 		self.recent = None
+		self.failed_at = None
 
 	def sample(self, least=0.2):
 		"""`{cores, idle_pct, free}` over the time since the last sample, at
 		least `least` seconds: the first sample sleeps the rest, and a later
 		one asked for sooner than that (runs started side by side) gets the
-		last sample again. None without /proc."""
+		last sample again. On macOS, where kernel CPU counters tick coarsely,
+		a zero delta reuses the cached sample or waits briefly for the next
+		tick. None without /proc or if counters do not advance."""
 
 		with self.lock:
 			if self.last is None:
@@ -11860,10 +11863,36 @@ class CpuSampler:
 			if now is None:
 				return None
 			idle, total = now[0] - self.last[0], now[1] - self.last[1]
+			if sys.platform == 'darwin':
+				if total < 0 or idle < 0:
+					self.last, self.at = now, time.monotonic()
+					self.recent = None
+					self.failed_at = None
+					return None
+				if total == 0:
+					if self.recent is not None:
+						return dict(self.recent)
+					if self.failed_at is not None and (
+							time.monotonic() - self.failed_at < 1.5):
+						return None
+					deadline = time.monotonic() + 1.5
+					while total == 0 and time.monotonic() < deadline:
+						time.sleep(0.05)
+						now = cpu_times()
+						if now is None:
+							return None
+						idle, total = now[0] - self.last[0], now[1] - self.last[1]
+					if total < 0 or idle < 0:
+						self.last, self.at = now, time.monotonic()
+						self.recent = None
+						self.failed_at = None
+						return None
+					if total == 0:
+						self.failed_at = time.monotonic()
+						return None
 			self.last, self.at = now, time.monotonic()
+			self.failed_at = None
 			cores = os.cpu_count() or 1
-			if total <= 0 and sys.platform == 'darwin':
-				return None
 			share = min(1.0, max(0.0, idle / total)) if total > 0 else 1.0
 			self.recent = {'cores': cores, 'idle_pct': round(100 * share, 1),
 				'free': int(cores * share)}
